@@ -93,7 +93,13 @@ Rewriting
 - **varargs** `push {r0-r3}` prologue = `(a, b, c, d, ...)`; or a `volatile` param read late (Rayman func_02028024)
 - **callee-type** declare the callee with its real return type (u8 return avoids `and 0xff`; s32 callee in s16 caller gives lsl/asr)
 - **symbol-names** use symbols.txt names for every call (judge masks bl targets; wrong name = link fails, dropped silently)
+- **irq-state-return** scratch registers come out shifted by one (r1/r2/r3 in the target, r0/r1/r2 in ours): a value kept live in r0, e.g. the IRQ state `s32 ie = func_0200fa98(); ... func_0200faac(ie);` (HoM r39n func_ov123_020c5908, func_ov123_0206fcf0)
+- **guard-preheader** an invariant (`n << 1`) hoisted to the top in ours but computed in the loop preheader in the target: set a local inside the loop guard, `if (i < end) { sz = n << 1; do {...} while (i < end); }` (HoM r39n func_ov123_02078e64)
+- **goto-shared-tail** an early return if-converted in ours: nested `if` with `goto done` onto one shared `return K` (HoM r39n func_ov123_0209321c)
+- **inline-expr** named intermediate locals break the scheduling: write the bit merge as one expression `*p = (*p & m) | (a & 0xFF) | ((b & 0x1FF) << 16)`; also an address passed inline `&data_x` instead of a `dp` local (HoM r39n func_ov123_020b4e18, func_ov123_02082ef8)
 Order / registers
+- **branch-invert** swap the two bodies of an if/else (`if (b < n) {A} else {B}` instead of `if (b >= n) {B} else {A}`): block order follows the source (HoM r39n func_ov123_0206b264)
+- **loop-counter-type** `u32 i` instead of `s32 i` (bcc/bcs loop exit) and its declaration place moves the registers (HoM r39n func_ov123_020b36e8)
 - **decl-order** local declaration order (first declared = higher register on HoM; TnJ: decl order = r4,r5,...) - not for params
 - **stmt-order** reorder independent statements / stores (stores keep source order when they may alias)
 - **reuse-var** reuse a dead variable / the param itself as loop counter or running pointer (`font = g + 2; *font++`)
