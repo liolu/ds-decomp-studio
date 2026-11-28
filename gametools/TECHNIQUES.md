@@ -42,6 +42,7 @@ Three levels:
 
 ## Prototypes (studio/gametools/prototypes) - see prototypes/README.md
 
+- **flagsweep-overlays** `prototypes/flagsweep.py --src DIR --all-modules --pairs`: every mwcc option and `-flag no-opt_*` pragma on the near misses of ALL modules (overlays, ITCM), base = the file header's profile; then `workbench.py submit-many build/hunt/flagsweep/match` (HoM 2026-11-28: 313 overlay near misses -> 9 matches, no-opt_dead_assignments, no-opt_propagation, no-opt_lifetimes, no-opt_arithtransformation, -O2,p, -proc v5t). Never run on the overlays of the other games yet
 - **inline-depth** (manual, profile) self-recursive functions whose body repeats the call N times = `1.2/sp2p3 -inline auto,depth=N` (Sims 2 func_01ff96c8 depth 5, func_01ffac40 depth 4, 2026-11-27): to add to flagsweep/auto_match profile lists
 - **forgotten-match** `forgotten.py`: rejudges every techlog `0 diffs` file of unmatched functions under default/-thumb/-nointerworking/sp3/2.0 + relcheck, writes OUT/results.json for submit-many (Sims 2 2026-11-27: 18 matches incl. 2 Thumb from r38 never submitted)
 - **proto:profprior** / **profile-prior** `profprior.py` - the game's own profiles (census of compilers.txt) and, per address, the profiles of the nearest matched files (one original TU = one set of flags): top-3 holds the right profile for ~93 % of the matched files over 60 games (`eval --all`). auto_match.profiles_for uses it since 2026-11-16 (AUTO_NO_PRIOR=1 turns it off), and its cache now records the profiles tried (`"p"`), so a new profile is tried on old failures only

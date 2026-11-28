@@ -1556,6 +1556,461 @@
    "2.0/sp1p5 -flag no-opt_rebuildlogicals": 9
   }
  },
+ "heroes-of-mana": {
+  "closer": 75,
+  "deltas": {
+   "-O0": {
+    "changed": 311,
+    "closer": 1,
+    "match": 0,
+    "tried": 313
+   },
+   "-O1,p": {
+    "changed": 300,
+    "closer": 2,
+    "match": 0,
+    "tried": 313
+   },
+   "-O1,s": {
+    "changed": 301,
+    "closer": 5,
+    "match": 0,
+    "tried": 312
+   },
+   "-O2,p": {
+    "changed": 127,
+    "closer": 4,
+    "match": 1,
+    "tried": 313
+   },
+   "-O2,s": {
+    "changed": 214,
+    "closer": 2,
+    "match": 0,
+    "tried": 312
+   },
+   "-O3,p": {
+    "changed": 63,
+    "closer": 4,
+    "match": 0,
+    "tried": 312
+   },
+   "-O3,s": {
+    "changed": 200,
+    "closer": 4,
+    "match": 0,
+    "tried": 312
+   },
+   "-O4,s": {
+    "changed": 193,
+    "closer": 1,
+    "match": 0,
+    "tried": 312
+   },
+   "-flag dont_inline": {
+    "changed": 4,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-global_optimizer": {
+    "changed": 17,
+    "closer": 1,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-opt_addtogetherconstantpartsoftreeexpressions": {
+    "changed": 15,
+    "closer": 2,
+    "match": 1,
+    "tried": 311
+   },
+   "-flag no-opt_arithtransformation": {
+    "changed": 35,
+    "closer": 2,
+    "match": 1,
+    "tried": 310
+   },
+   "-flag no-opt_common_subs": {
+    "changed": 106,
+    "closer": 13,
+    "match": 0,
+    "tried": 309
+   },
+   "-flag no-opt_dead_assignments": {
+    "changed": 57,
+    "closer": 11,
+    "match": 2,
+    "tried": 309
+   },
+   "-flag no-opt_dead_code": {
+    "changed": 36,
+    "closer": 0,
+    "match": 0,
+    "tried": 307
+   },
+   "-flag no-opt_foldconstants": {
+    "changed": 17,
+    "closer": 0,
+    "match": 0,
+    "tried": 307
+   },
+   "-flag no-opt_lifetimes": {
+    "changed": 36,
+    "closer": 3,
+    "match": 1,
+    "tried": 307
+   },
+   "-flag no-opt_loop_invariants": {
+    "changed": 21,
+    "closer": 5,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag no-opt_optimizecontrolflow": {
+    "changed": 21,
+    "closer": 2,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag no-opt_optimizenonregaccess": {
+    "changed": 1,
+    "closer": 0,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag no-opt_propagation": {
+    "changed": 138,
+    "closer": 15,
+    "match": 2,
+    "tried": 306
+   },
+   "-flag no-opt_rebuildconditionals": {
+    "changed": 17,
+    "closer": 5,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-opt_rebuildlogicals": {
+    "changed": 5,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-opt_rotateloops": {
+    "changed": 80,
+    "closer": 1,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-opt_scalarize": {
+    "changed": 1,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-opt_serializeassignments": {
+    "changed": 3,
+    "closer": 2,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-opt_strength_reduction": {
+    "changed": 38,
+    "closer": 3,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-opt_treetransformation": {
+    "changed": 16,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag no-optimize_for_size": {
+    "changed": 3,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_branchlessexpensivethandiv": {
+    "changed": 19,
+    "closer": 0,
+    "match": 0,
+    "tried": 309
+   },
+   "-flag opt_common_subs": {
+    "changed": 2,
+    "closer": 0,
+    "match": 0,
+    "tried": 309
+   },
+   "-flag opt_decomposeaggregates": {
+    "changed": 2,
+    "closer": 0,
+    "match": 0,
+    "tried": 307
+   },
+   "-flag opt_generateconditionalassignments": {
+    "changed": 2,
+    "closer": 0,
+    "match": 0,
+    "tried": 307
+   },
+   "-flag opt_lifetimes": {
+    "changed": 3,
+    "closer": 1,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag opt_loop_invariants": {
+    "changed": 12,
+    "closer": 1,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag opt_markcounterloops": {
+    "changed": 5,
+    "closer": 0,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag opt_marknonregtemps": {
+    "changed": 5,
+    "closer": 0,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag opt_movepostops": {
+    "changed": 4,
+    "closer": 0,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag opt_optimizenonregaccess": {
+    "changed": 5,
+    "closer": 0,
+    "match": 0,
+    "tried": 306
+   },
+   "-flag opt_propagation": {
+    "changed": 4,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_pulloutconstants": {
+    "changed": 5,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_rearrangemultiplesubscripts": {
+    "changed": 4,
+    "closer": 1,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_removeemptyloops": {
+    "changed": 3,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_removetailrecursions": {
+    "changed": 1,
+    "closer": 0,
+    "match": 0,
+    "tried": 191
+   },
+   "-flag opt_repositioncode": {
+    "changed": 107,
+    "closer": 3,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_returnloopdepthinstatementvalue": {
+    "changed": 54,
+    "closer": 2,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_reverseloops": {
+    "changed": 3,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_rotateloops": {
+    "changed": 14,
+    "closer": 1,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_scalarizeliveranges": {
+    "changed": 9,
+    "closer": 3,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_strength_reduction": {
+    "changed": 17,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_transformcounterloops": {
+    "changed": 6,
+    "closer": 0,
+    "match": 0,
+    "tried": 191
+   },
+   "-flag opt_unpromotetypes": {
+    "changed": 56,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_unroll_loops": {
+    "changed": 18,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag opt_useexpressioncostswhenlinearizingassignments": {
+    "changed": 1,
+    "closer": 0,
+    "match": 0,
+    "tried": 304
+   },
+   "-flag optimize_for_size": {
+    "changed": 176,
+    "closer": 1,
+    "match": 0,
+    "tried": 304
+   },
+   "-g": {
+    "changed": 2,
+    "closer": 0,
+    "match": 0,
+    "tried": 311
+   },
+   "-inline auto,deferred": {
+    "changed": 1,
+    "closer": 1,
+    "match": 0,
+    "tried": 312
+   },
+   "-inline deferred": {
+    "changed": 1,
+    "closer": 1,
+    "match": 0,
+    "tried": 312
+   },
+   "-inline off": {
+    "changed": 4,
+    "closer": 0,
+    "match": 0,
+    "tried": 312
+   },
+   "-ipa file": {
+    "changed": 1,
+    "closer": 0,
+    "match": 0,
+    "tried": 197
+   },
+   "-msext on": {
+    "changed": 3,
+    "closer": 0,
+    "match": 0,
+    "tried": 311
+   },
+   "-nointerworking": {
+    "changed": 54,
+    "closer": 0,
+    "match": 0,
+    "tried": 312
+   },
+   "-pic": {
+    "changed": 10,
+    "closer": 0,
+    "match": 0,
+    "tried": 311
+   },
+   "-pid": {
+    "changed": 264,
+    "closer": 3,
+    "match": 0,
+    "tried": 311
+   },
+   "-proc arm7tdmi": {
+    "changed": 291,
+    "closer": 6,
+    "match": 0,
+    "tried": 312
+   },
+   "-proc arm926ej": {
+    "changed": 5,
+    "closer": 0,
+    "match": 0,
+    "tried": 311
+   },
+   "-proc arm9tdmi": {
+    "changed": 262,
+    "closer": 1,
+    "match": 0,
+    "tried": 311
+   },
+   "-proc generic": {
+    "changed": 291,
+    "closer": 4,
+    "match": 0,
+    "tried": 311
+   },
+   "-proc v4t": {
+    "changed": 291,
+    "closer": 6,
+    "match": 0,
+    "tried": 312
+   },
+   "-proc v5t": {
+    "changed": 273,
+    "closer": 11,
+    "match": 1,
+    "tried": 312
+   },
+   "-proc v5te": {
+    "changed": 93,
+    "closer": 7,
+    "match": 0,
+    "tried": 312
+   },
+   "-profile": {
+    "changed": 203,
+    "closer": 0,
+    "match": 0,
+    "tried": 311
+   },
+   "-sym on": {
+    "changed": 2,
+    "closer": 0,
+    "match": 0,
+    "tried": 311
+   }
+  },
+  "drafts": 313,
+  "matches": 9,
+  "won_profiles": {
+   "1.2/sp3 -flag no-opt_propagation": 2,
+   "2.0/sp1p5 -flag no-opt_arithtransformation": 1,
+   "2.0/sp1p5 -flag no-opt_dead_assignments": 1,
+   "2.0/sp1p5 -flag no-opt_lifetimes": 1,
+   "2.0/sp1p5 -proc v5t": 1,
+   "2.0/sp1p5 -profile -O2,p": 1,
+   "2.0/sp1p5 -profile -flag no-opt_addtogetherconstantpartsoftreeexpressions": 1,
+   "2.0/sp1p5 -profile -flag no-opt_dead_assignments": 1
+  }
+ },
  "luminous-arc-2": {
   "closer": 63,
   "deltas": {

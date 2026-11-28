@@ -8,6 +8,13 @@
 
 Run from the project dir (projets/<game>). Drafts: build/auto/near (--src to change).
 
+--all-modules (2026-11-28): auto_match.candidates() only lists the main module, so overlay and ITCM functions were
+never swept in any game. With it, every NAME.c of --src is looked up with workbench (select_module), judged against
+its own module's binary, and its base profile is the one in the file's first line (`/* compiler: P */`, or the
+`near start: ... with profile "P"` header that agentnear writes). Overlay matches land in build/hunt/flagsweep/match
+with a results.json for `workbench.py submit-many build/hunt/flagsweep/match`. Thumb drafts are skipped.
+HoM, first run (313 overlay near misses of every agent round): 9 matches, all single -flag no-opt_* / -O2,p / -proc.
+
 How: the base profile of each draft is the profile of its matched neighbours (profprior.predict, one TU = one set of
 flags), else the game's most used profile. The deltas are every codegen option of `mwccarm -help all` (-inline,
 -ipa, -opt no<pass>, -enum, -char, -str, -rostr, -constpool, -proc, -lang, -profile, -g, -O levels...) and every
@@ -30,6 +37,7 @@ import collections
 import itertools
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -161,6 +169,9 @@ def main():
     ap.add_argument('--deltas', help='";"-separated deltas instead of the built-in list')
     ap.add_argument('--no-pragmas', action='store_true')
     ap.add_argument('--promote', action='store_true', help='only rewrite promoted_profiles.txt from the stats')
+    ap.add_argument('--all-modules', action='store_true',
+                    help='also overlay and ITCM functions (each judged against its own module); base = file header profile')
+    ap.add_argument('--header-base', action='store_true', help='main module too: base = the profile in the file header')
     a = ap.parse_args()
     if a.promote:
         print('\n'.join(promote(load_stats()))); return
@@ -185,16 +196,41 @@ def main():
 
     open_names = {f[0]: f for f in am.candidates()}
     items = []
+    module_of = {}  # name -> module (main, ovNNN, itcm); only --all-modules looks beyond the main module
+    header_base = {}  # name -> profile written in the file's first line (agent files, near starts)
+    wb = None
+    if a.all_modules:
+        import workbench as wb  # noqa: F811  (select_module rebinds am/pc to an overlay's binary and symbols)
     for p in sorted((root / a.src).glob('*.c')):
+        src = p.read_text(encoding='utf-8', errors='replace')
         f = open_names.get(p.stem)
+        mod = 'main'
+        if not f and wb is not None:
+            mod = wb.select_module(p.stem)
+            if mod != 'main':
+                try:
+                    fd = wb.function(p.stem)
+                    f = (p.stem, fd['size'], fd['addr'])
+                except Exception:  # noqa: BLE001  (unknown name, matched already...)
+                    f = None
+            wb.select_module('main')
         if f:
-            items.append((f[0], f[1], f[2], p.read_text(encoding='utf-8', errors='replace')))
+            items.append((f[0], f[1], f[2], src))
+            module_of[f[0]] = mod
+            m = re.match(r'/\*\s*(?:compiler:|near start:.*?with profile "|earlier best:.*?with profile ")\s*([^"*]+)', src)
+            if m and m.group(1).strip():
+                header_base[f[0]] = ' '.join(m.group(1).split())
     items.sort(key=lambda it: it[1])
     if a.max:
         items = items[:a.max]
     groups = collections.defaultdict(list)
     for it in items:
-        groups[base_of(prior, census_top, it[2])].append(it)
+        mod = module_of.get(it[0], 'main')
+        # outside the main module the address prior is meaningless (overlays share addresses): the file's own profile
+        base = header_base.get(it[0]) if (mod != 'main' or a.header_base) else None
+        if base and '-thumb' in base:
+            continue  # Thumb drafts need pc.compare_thumb: not handled here
+        groups[(mod, base or base_of(prior, census_top, it[2]))].append(it)
 
     if a.deltas:
         deltas_all = [d.strip() for d in a.deltas.split(';') if d.strip()]
@@ -205,7 +241,8 @@ def main():
     for g in stats.values():
         eff |= {d for d, s in g.get('deltas', {}).items() if s.get('changed', 0) > 0}
 
-    print(f'{len(items)} near drafts, bases: ' + ', '.join(f'{b} ({len(v)})' for b, v in groups.items()), flush=True)
+    print(f'{len(items)} near drafts, bases: ' + ', '.join(f'{m}:{b} ({len(v)})' for (m, b), v in groups.items()),
+          flush=True)
     out = root / 'build' / 'hunt' / 'flagsweep'
     (out / 'match').mkdir(parents=True, exist_ok=True)
     res = {}
@@ -225,7 +262,9 @@ def main():
             outs = list(ex.map(lambda part: nearsweep.compile_diffs(part, mwcc, extra), parts))
         return [x for part, o in zip(parts, outs) for x in zip(part, o)]
 
-    for base, its in groups.items():
+    for (mod, base), its in sorted(groups.items(), key=lambda kv: kv[0]):
+        if wb is not None:
+            wb.select_module(its[0][0] if mod != 'main' else 'main')  # target bytes of this group's module
         v, _ = split(base)
         exe = am.MWCC_ROOT / v / 'mwccarm.exe'
         if not exe.exists():
@@ -242,7 +281,7 @@ def main():
             res[it[0]] = {'base': base, 'base_diffs': d, 'best': base, 'diffs': d if d is not None else 10 ** 6}
             if d == 0:
                 won[it[0]] = (it, base)
-        print(f'[{base}] {len(its)} drafts, {sum(1 for _, d in got or [] if d == 0)} already match at base', flush=True)
+        print(f'[{mod} {base}] {len(its)} drafts, {sum(1 for _, d in got or [] if d == 0)} already match at base', flush=True)
         for i, delta in enumerate(deltas):
             todo = [it for it in its if it[0] not in won]
             if not todo:
@@ -284,12 +323,14 @@ def main():
             if len(ds) >= 3:
                 cs.append(' '.join(ds[:3]))
             for c in cs:
-                combos[(res[n]['base'], c)].append(byname[n])
+                combos[(module_of.get(n, 'main'), res[n]['base'], c)].append(byname[n])
         print(f'pairs: {len(combos)} combinations over {sum(1 for n in helped if n not in won)} drafts', flush=True)
-        for (base, c), its in sorted(combos.items(), key=lambda kv: -len(kv[1])):
+        for (mod, base, c), its in sorted(combos.items(), key=lambda kv: -len(kv[1])):
             its = [it for it in its if it[0] not in won]
             if not its:
                 continue
+            if wb is not None:
+                wb.select_module(its[0][0] if mod != 'main' else 'main')
             got = sweep(base, its, c)
             for it, d in got or []:
                 r = res[it[0]]
@@ -306,6 +347,12 @@ def main():
         src = f'{am.MARKER}{v} {e} */\n' + it[3] if (v, e) != am.COMPILERS[0] else it[3]
         (out / 'match' / f'{name}.c').write_text(src, encoding='utf-8')
         found.append((it[0], it[1], it[2], src))
+    if wb is not None:  # overlay/ITCM matches go through `workbench.py submit-many build/hunt/flagsweep/match`
+        sub = {n: {'status': 'match', 'match': True, 'profile': ' '.join(p.split()), 'k': [0, 0]}
+               for n, (it, p) in won.items() if module_of.get(n, 'main') != 'main'}
+        (out / 'match' / 'results.json').write_text(json.dumps(sub, indent=0), encoding='utf-8')
+        found = [f for f in found if module_of.get(f[0], 'main') == 'main']
+        wb.select_module('main')
     closer = sum(1 for r in res.values() if r['base_diffs'] is not None and 0 < r['diffs'] < r['base_diffs'])
     per = collections.Counter(split(p)[1] for _, p in won.values())
     print(f'{len(won)} matches, {closer} near misses closer: {dict(per)}')
