@@ -327,9 +327,10 @@ def asm_function(name: str, asm: str) -> str | None:
 COPROC = re.compile(r"^(\s*)(mcr2?|mrc2?|cdp2?|ldc2?l?|stc2?l?)\b(.*)$")
 
 
-def asm_function_general(name: str, asm: str) -> str | None:
+def asm_function_general(name: str, asm: str, force: bool = False) -> str | None:
     """Like asm_function, for assembly-only functions with local labels and a literal pool: the pool words
-    become `ldr rX, =value` (the compiler rebuilds the pool) and `.L_xxx` labels become plain labels."""
+    become `ldr rX, =value` (the compiler rebuilds the pool) and `.L_xxx` labels become plain labels.
+    force=True: no ASM_ONLY instruction needed (functions the user listed in config/asm_allowed.txt)."""
     lines = [line.split(";")[0].rstrip() for line in asm.splitlines()[1:-1]]
     lines = [line for line in lines if line.strip()]
     pool = {}
@@ -342,7 +343,7 @@ def asm_function_general(name: str, asm: str) -> str | None:
             return None  # other directives (jump tables, data in code...)
         else:
             body.append(line)
-    if not ASM_ONLY.search(asm) or not body:
+    if not (force or ASM_ONLY.search(asm)) or not body:
         return None
     out, calls, data = [], set(), set()
     for line in body:
@@ -1342,6 +1343,11 @@ def integrate(found: list[tuple[str, int, int, str]]) -> list[Path]:
         ctor = None
         if sec == ".init" and name.startswith("__sinit_"):
             ctor = ctor_slot(addr)
+            # the .ctor word may already be matched as data (src/data/<mod>_ctor_ADDR.c, datagen): keep that file,
+            # a second definition of the word would break the link (HoM ov004, 48 __sinit, 2026-11-28)
+            if ctor is not None and re.search(rf"^\s+\.ctor\s+start:0x{ctor:08x}\b", DELINKS.read_text(encoding="utf-8"),
+                                              re.M | re.I):
+                ctor = None
             source = sinit_source(source, name, ctor is not None)
         path = AUTO_SRC / f"{name}{'.cpp' if is_cpp_source(source) else '.c'}"
         globalize_called_labels(source)
