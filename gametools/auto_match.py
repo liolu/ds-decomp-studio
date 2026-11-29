@@ -1339,6 +1339,9 @@ def integrate(found: list[tuple[str, int, int, str]]) -> list[Path]:
     entries = []
     protos = load_protos()
     for name, size, addr, source in sorted(found, key=lambda x: x[2]):
+        # a UTF-8 BOM (files written by PowerShell) compiles in judge but sjiswrap refuses it in the build
+        # ("contains Shift JIS encoding errors"): the whole batch then fails as "(build)" (HoM r41oam, 2026-11-29)
+        source = source.lstrip("﻿")
         sec = code_section(addr)
         ctor = None
         if sec == ".init" and name.startswith("__sinit_"):
