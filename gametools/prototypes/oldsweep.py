@@ -5,6 +5,7 @@ Why (HoM r41o list39, 2026-11-30): func_ov123_020a72a0 only matched on `1.2/base
 builds emit the Thumb jump table `add r0,pc; bx r0` and the `pop {r3}; bx r3` returns; sp2p3/sp3/2.0 come out 4 bytes
 short. Matches go to OUT/NAME.c (compiler marker first line) + OUT/results.json for `workbench.py submit-many OUT`.
 Run from the game dir.
+--profiles "1.2/sp4" (HoM r44 list5: func_ov123_02091824 matched only on 1.2/sp4, a build no sweep tried).
 """
 import argparse
 import gzip
@@ -21,14 +22,14 @@ THUMB = ['1.2/base -thumb', '1.2/b56 -thumb']
 
 
 def _job(a):
-    name, path, thumb, prof_hint = a
+    name, path, thumb, prof_hint, arm, thumbp = a
     import workbench as wb
-    src = Path(path).read_text(encoding='utf-8', errors='replace').lstrip('﻿')
+    src = Path(path).read_text(encoding='utf-8', errors='replace').lstrip('\ufeff')
     src = re.sub(r'^/\*\s*(near start|earlier best|compiler)[^\n]*\*/\n', '', src)
     wb.select_module(name)
     extra = ' -profile' if '-profile' in prof_hint else ''
     best = None
-    for p in (THUMB if thumb else ARM):
+    for p in (thumbp if thumb else arm):
         prof = p + extra if not thumb else p
         try:
             r = wb.judge(name, src, prof)
@@ -45,6 +46,8 @@ def _job(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out'); ap.add_argument('-j', type=int, default=8)
+    ap.add_argument('--profiles', default='', help='ARM builds separated by ; (Thumb = same + -thumb), e.g. 1.2/sp4')
+    ap.add_argument('--only', default='', help='name prefix filter, e.g. func_ov123_')
     a = ap.parse_args()
     import project
     rep = json.loads(gzip.open(project.ROOT / 'progress' / 'report.json.gz').read())
@@ -64,7 +67,10 @@ def main():
     for n in un:
         if n not in best and (drafts / f'{n}.c').exists():
             best[n] = (9e9, str(drafts / f'{n}.c'), '')
-    jobs = [(n, f, n in thumb_names, p) for n, (k, f, p) in best.items() if n != 'func_ov123_02094ad0']
+    arm = [x.strip() for x in a.profiles.split(';') if x.strip()] or ARM
+    thumbp = [x + ' -thumb' for x in arm] if a.profiles else THUMB
+    jobs = [(n, f, n in thumb_names, p, arm, thumbp) for n, (k, f, p) in best.items()
+            if n != 'func_ov123_02094ad0' and n.startswith(a.only)]
     print(f'{len(jobs)} functions ({sum(1 for j in jobs if j[2])} Thumb)', flush=True)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     res = {}

@@ -13,7 +13,9 @@ HERE = Path(__file__).resolve().parent
 
 def symbols():
     syms = {}
-    for f in sorted(ROOT.glob('config/*/*/symbols.txt')) + sorted(ROOT.glob('config/*/*/*/symbols.txt')):
+    # every module: config/<ver>/arm9/symbols.txt, itcm/, overlays/ovNNN/ (the old */*/* glob never reached overlays,
+    # so every overlay symbol was None and None == None passed: false SAME, HoM r45 2026-11-30)
+    for f in sorted(ROOT.glob('config/**/symbols.txt')):
         for line in open(f, encoding='utf-8', errors='replace'):
             m = re.match(r'(\S+)\s.*addr:0x([0-9a-fA-F]+)', line)
             if m: syms.setdefault(m.group(1), int(m.group(2), 16))
@@ -33,7 +35,7 @@ def check(name, src, prof):
         m = re.match(r'([0-9a-f]+)\s+R_ARM_ABS32\s+(\S+)', line)
         if m and sec == '.text': cand.append(m.group(2))
     info = json.loads(subprocess.run([sys.executable, str(HERE / 'workbench.py'), 'info', name], capture_output=True,
-                                     text=True, cwd=ROOT).stdout.lstrip('﻿'))
+                                     text=True, cwd=ROOT).stdout.lstrip('\ufeff'))
     if not (info.get('asm') or '').strip():
         return None, [], cand, 'no target asm: the function is already matched (relcheck is for candidates)'
     words = [w for w in re.findall(r'\.L_[0-9a-f]+: \.word (\S+)', info['asm']) if not w.startswith('0x')]
@@ -44,9 +46,9 @@ def check(name, src, prof):
         a = syms.get(m.group(1))
         if a is None:
             m2 = re.match(r'0x([0-9a-fA-F]+)$', m.group(1)); a = int(m2.group(1), 16) if m2 else None
-        return None if a is None else a + (int(m.group(2), 16) if m.group(2) else 0)
+        return expr if a is None else a + (int(m.group(2), 16) if m.group(2) else 0)  # unknown: compare by name
     ta = [addr(w) for w in words]
-    ca = [addr(c) for c in cand if not c.startswith('.')]
+    ca = [addr(c) for c in cand if not c.startswith('.')]  # '@N' (own string literal) never equals a data symbol
     return ta == ca, words, cand, ''
 
 
