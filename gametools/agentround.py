@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 PROFILES = ('1.2/sp3,1.2/sp2p3,1.2/sp2p3 -O4,s,1.2/b56,1.2/b56 -O4,s,1.2/sp3 -O2,p,2.0/sp1p5 -O2,p,2.0/sp1p5 -profile,1.2/sp3 -profile,1.2/sp2p3 -profile,'
             '1.2/sp2p3 -thumb,2.0/sp1p5 -thumb,1.2/sp2p3 -proc arm7tdmi,1.2/sp3 -proc arm7tdmi,2.0/sp1p5 -O1,2.0/sp1p5 -O2,2.0/sp1p5 -O4,s,'
-            '1.2/sp2p3 -nointerworking,2.0/sp1p5 -nointerworking,1.2/sp3 -nointerworking,1.2/sp3 -O1,1.2/sp3 -profile -O1,1.2/sp2p3 -O1,1.2/b56 -O1')
+            '1.2/sp2p3 -nointerworking,2.0/sp1p5 -nointerworking,1.2/sp3 -nointerworking,1.2/sp3 -O1,1.2/sp3 -profile -O1,1.2/sp2p3 -O1,1.2/b56 -O1,1.2/b56 -flag no-opt_common_subs,1.2/sp2p3 -flag no-opt_common_subs')
 
 ap = argparse.ArgumentParser()
 ap.add_argument('round'); ap.add_argument('--dry-run', action='store_true'); ap.add_argument('--no-judge', action='store_true', help='reuse ROUND/all/results.json (fj.py pool can hang on Windows: judge the stragglers alone with workbench judge and add them)'); ap.add_argument('-j', type=int, default=8)
@@ -109,7 +109,8 @@ else:
 for n in main_loop:
     p = subprocess.run([*WB, 'submit', n, str(ALL / f'{n}.c'), '--profile', win[n]['profile'], '--who', 'claude'],
                        env=env, capture_output=True, text=True)
-    win[n]['submit'] = True if p.returncode == 0 else (p.stdout + p.stderr).strip()[-200:]
+    bad_json = '"ok": false' in p.stdout  # workbench submit exits 0 on "ROM no longer byte-identical (undone)"
+    win[n]['submit'] = True if p.returncode == 0 and not bad_json else (p.stdout + p.stderr).strip()[-200:]
 ok = [n for n in ovl if ovl[n].get('submit') is True] + [n for n in main if win[n].get('submit') is True]
 bad = {n: ovl[n].get('submit') for n in ovl if ovl[n].get('submit') is not True}
 bad.update({n: win[n]['submit'] for n in main if win[n].get('submit') is not True})

@@ -5,7 +5,8 @@ by = {}
 for p in pathlib.Path("config").rglob("symbols.txt"):
     for m in re.finditer(r"^(\S+) kind:(\w+)\S* addr:0x([0-9a-f]+)", p.read_text(encoding="utf-8"), re.M):
         mod = p.parent.name if p.parent.name.startswith("ov") else ""
-        by[(mod, int(m.group(3), 16))] = m.group(1)
+        if re.fullmatch(r"[A-Za-z_]\w*", m.group(1)):  # skip local labels (.L_ADDR): not a C name, breaks the compile
+            by[(mod, int(m.group(3), 16))] = m.group(1)
 names = set(by.values())
 for f in sys.argv[1:]:
     t = open(f, encoding="utf-8-sig", errors="replace").read()  # agent files may start with a BOM

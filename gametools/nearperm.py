@@ -43,7 +43,9 @@ for d in dirs:
             continue
         m = re.search(r'profile "([^"]+)"', f.read_text(errors='replace')[:200])
         profs = [m.group(1)] if m else []
-        profs += [p for p in [(led.get(f.stem) or {}).get('profile'), '2.0/sp1p5', '1.2/sp3'] if p and p not in profs]
+        # no header: agents rarely write one, and Pokemon Dash r4 near misses were all 1.2/b56 or 1.2/sp2p3
+        profs += [p for p in [(led.get(f.stem) or {}).get('profile'), '2.0/sp1p5', '1.2/sp3', '1.2/b56', '1.2/sp2p3',
+                              '1.2/b56 -flag no-opt_common_subs'] if p and p not in profs]
         best = None
         for p in profs:
             r = judge(f.stem, f, p)
