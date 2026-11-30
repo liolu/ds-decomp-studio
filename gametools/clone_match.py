@@ -539,11 +539,15 @@ def check_thumb(img: Image, target: bytes, code: bytes, relocs: dict, local: set
 
 # ---------------------------------------------------------------- search
 
-def other_images() -> list[Image]:
+def other_images(only: set[str] | None = None) -> list[Image]:
+    """Images of the other projects; `only` = folder names to keep (e.g. the EU project of a region version: clones
+    from unrelated games can bring a file whose layout shifts an overlay, and one such file rolls the batch back)."""
     out = []
     import workspace  # every game: projets/<game> and All-nds-decomp-games/games/<L>/<game> (not only the siblings)
     for d in workspace.game_dirs():
         if d.resolve() == ROOT.resolve() or not (d / "config").is_dir():
+            continue
+        if only and d.name not in only:
             continue
         try:
             img = Image(d)
@@ -779,6 +783,7 @@ def main():
     ap.add_argument("--sources", help="only clone from these matched functions (comma separated)")
     ap.add_argument("--names", help="only try to match these functions (comma separated, e.g. a block)")
     ap.add_argument("--other-games", action="store_true", help="also use the matches of the other projects")
+    ap.add_argument("--only-games", help="with --other-games: only these projects (comma separated folder names)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--max", type=int, default=0, help="integrate at most N matches")
     ap.add_argument("-j", type=int, default=os.cpu_count() or 4)
@@ -790,7 +795,8 @@ def main():
     args = ap.parse_args()
 
     img = Image(ROOT)
-    others = other_images() if args.other_games or args.list else []
+    only = {g.strip() for g in (args.only_games or "").split(",") if g.strip()} or None
+    others = other_images(only) if args.other_games or args.list else []
     if args.list:
         fam = write_families(img, others)
         dup = sum(1 for r in fam.values() if r["dup"] or r["template"])

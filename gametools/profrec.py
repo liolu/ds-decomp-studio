@@ -86,7 +86,9 @@ def main() -> None:
         b, base = image(n, f)
         raw = b[start - base:end4 - base]
         s = c_string(raw)
-        if s is None or raw[:end - start - 1].decode("latin-1") != fname:
+        # the name up to its first zero: `end` is the string end in the EU json, already rounded to 4 in versions whose
+        # profnames.py ran on another layout (HoM USA/JP 2026-11-29: 1103 of 1426 records were skipped)
+        if s is None or raw.split(b"\0", 1)[0].decode("latin-1") != fname:
             continue
         plan.setdefault(n, []).append((start, end4, s))
     print(f"{sum(map(len, plan.values()))} records, {sum(e - s for v in plan.values() for s, e, _ in v)} bytes")

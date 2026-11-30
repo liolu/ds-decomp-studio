@@ -2,14 +2,17 @@
 pool word passed to __PROFILE_ENTRY func_0200fb24). Maps func_ovNNN_ADDR -> {name, rec:[start,end]} from relocs + ROM bytes (run in project dir)."""
 import re, sys, json, os, collections
 from pathlib import Path
-ov_dir = Path('config/eu/arm9/overlays'); res = {}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import project  # noqa: E402  (any version: config/<ver>, extract/<ver>)
+V = project.VERSION
+ov_dir = Path(f'config/{V}/arm9/overlays'); res = {}
 for d in sorted(ov_dir.glob('ov*')):
     sym = (d / 'symbols.txt').read_text(errors='replace'); head = (d / 'delinks.txt').read_text().split('\n\n', 1)[0]
     base = int(re.search(r'start:0x([0-9a-f]+)', head).group(1), 16)
     data = re.search(r'\.data\s+start:0x([0-9a-f]+) end:0x([0-9a-f]+)', head)
     if not data: continue
     ds, de = int(data.group(1), 16), int(data.group(2), 16)
-    rom = open(f'extract/eu/arm9_overlays/{d.name}.bin', 'rb').read()
+    rom = open(f'extract/{V}/arm9_overlays/{d.name}.bin', 'rb').read()
     funcs = []
     for m in re.finditer(r'^(\S+) kind:function\(arm,size=0x([0-9a-f]+)\) addr:0x([0-9a-f]+)', sym, re.M):
         funcs.append((int(m.group(3), 16), int(m.group(2), 16), m.group(1)))

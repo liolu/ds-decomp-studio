@@ -3,10 +3,13 @@ symbols.txt and include/m2c_protos.h (skips duplicate names), and writes build/p
 (read by workbench: gives the `.data` record range of the delinks entry). Run from the project dir. No other file refers to those names."""
 import sys, json, re, os
 from pathlib import Path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import project  # noqa: E402  (any version: config/<ver>)
+V = project.VERSION
 m = json.load(open(sys.argv[1])); only = set(sys.argv[2:])
 rn = {o: v for o, v in m.items() if not os.path.exists(f'src/auto/{o}.c') and not v['dup'] and (not only or o in only) and re.fullmatch(r'[A-Za-z_]\w*', v['name'])}
 taken = set()
-for sf in [Path('config/eu/arm9/symbols.txt'), Path('config/eu/arm9/itcm/symbols.txt'), *Path('config/eu/arm9/overlays').glob('ov*/symbols.txt')]:
+for sf in [Path(f'config/{V}/arm9/symbols.txt'), Path(f'config/{V}/arm9/itcm/symbols.txt'), *Path(f'config/{V}/arm9/overlays').glob('ov*/symbols.txt')]:
     if sf.exists():
         for mm in re.finditer(r'^(\S+) kind:', sf.read_text(encoding='utf-8', errors='replace'), re.M): taken.add(mm.group(1))
 for o in list(rn):   # a name already used by another symbol (e.g. VBlankIntr in os_china.o) would be multiply defined
@@ -18,7 +21,7 @@ for o, v in list(rn.items()):
 by_ov = {}
 for o, v in rn.items(): by_ov.setdefault(v['ov'], {})[o] = v['name']
 for ov, mp in by_ov.items():
-    p = Path(f'config/eu/arm9/overlays/{ov}/symbols.txt'); t = p.read_text(encoding='utf-8')
+    p = Path(f'config/{V}/arm9/overlays/{ov}/symbols.txt'); t = p.read_text(encoding='utf-8')
     t = re.sub(r'^(\S+)( kind:)', lambda x: (mp.get(x.group(1), x.group(1)) + x.group(2)), t, flags=re.M)
     # the record's data symbol becomes a label: the TU's compiler-made `@N` symbol replaces it (dsd checks data symbols by name)
     for o2, v2 in rn.items():

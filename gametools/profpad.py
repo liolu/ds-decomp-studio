@@ -9,14 +9,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from project import ROOT  # noqa: E402  (the game: DSD_PROJECT or the current folder)
+from project import ROOT, VERSION  # noqa: E402  (the game: DSD_PROJECT or the current folder)
 f = ROOT / "build" / "profnames.json"
 d = json.loads(f.read_text(encoding="utf-8"))
 mods = []
-for cfg in sorted((ROOT / "config" / "eu" / "arm9" / "overlays").glob("ov*/delinks.txt")):
+for cfg in sorted((ROOT / "config" / VERSION / "arm9" / "overlays").glob("ov*/delinks.txt")):
     head = cfg.read_text(encoding="utf-8").split("\n\n")[0]
     base = int(re.search(r"start:0x([0-9a-f]+)", head).group(1), 16)
-    b = (ROOT / "extract" / "eu" / "arm9_overlays" / (cfg.parent.name + ".bin")).read_bytes()
+    b = (ROOT / "extract" / VERSION / "arm9_overlays" / (cfg.parent.name + ".bin")).read_bytes()
     mods.append((base, base + len(b), b))
 ok = bad = 0
 for n, v in d.items():
