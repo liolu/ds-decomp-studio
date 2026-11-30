@@ -19,6 +19,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('dir'); ap.add_argument('--max', type=int, default=150)
     a = ap.parse_args()
+    sys.stdout.reconfigure(newline=chr(10))  # Windows text mode writes CR LF; bash keeps the CR in $(...)
     d = Path(a.dir)
     res = json.loads((d / 'results.json').read_text(encoding='utf-8'))
     groups = {}
@@ -40,7 +41,7 @@ def main():
                 shutil.copy(d / f'{n}.c', out / f'{n}.c')
                 v = dict(res[n]); v.pop('submit', None); sub[n] = v
             (out / 'results.json').write_text(json.dumps(sub, indent=0), encoding='utf-8')
-            sys.stdout.write(out.as_posix() + chr(10))  # LF only: bash keeps a CR inside $(...)
+            print(out.as_posix())
 
 
 if __name__ == '__main__':
