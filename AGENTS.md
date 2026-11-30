@@ -48,7 +48,16 @@ python ../../studio/gametools/ghidra_draft.py --names a,b            # Ghidra dr
    and never a bare `git commit`: in All-nds-decomp-games every game shares one index, and a bare commit would take
    what another job staged for another game. `gametools/gitcommit.py` does it right.
 3. ASCII-only sources, comments in English. `asm` functions only for instructions the compiler never emits, or for
-   functions the user listed in the game's `config/asm_allowed.txt` (hand-written code proven not to be C).
+   functions listed in the game's `config/asm_allowed.txt` (hand-written code proven not to be C).
+   A function may be added to `config/asm_allowed.txt` without asking the user only when it is 100% certain that it
+   was written in assembly, with the evidence on its line (`NAME  reason`): registers used as inputs or outputs
+   outside the ARM calling convention (r4-r11/ip read before being set, written without being saved), a return
+   through a frame it did not push (`pop {pc}` without `lr` pushed, `ldm lr!`), `ip` saved on the stack, a table read
+   through `pc`, a jump into the middle of another function, an instruction the compiler never emits, or the same
+   bytes as a function already allowed in another version of the game (`prototypes/asmallow.py --evidence` finds
+   the first ones). Never for code a compiler generates: C++ this-adjust thunks (`ldr ip,=-K; add r0,r0,ip; b f`),
+   veneers, `__sinit_*`, switch tables or runtime helpers the compiler emits; those are matched from C/C++. In doubt,
+   leave the function out and ask.
    Fake matches are refused by the tools (`gametools/fakematch.py`): asm, new `#define`/`#pragma`/`#include` lines,
    `##`, `_Pragma`, `__declspec`/`__attribute__`, machine code written as numbers. Only exception: a `__sinit_*`
    function (C++ static initializer, which the compiler puts in `.init`, with a pointer to it in `.ctor`) may declare
