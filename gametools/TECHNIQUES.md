@@ -157,6 +157,14 @@ Control flow
 - **if-invert** invert a branch / early return / `if (f()) break; continue;` vs `if (!f()) continue; break;`
 - **switch-form** switch vs if/else; `default:` last; case order = body order; explicit `case 4:` before default -> jump table
 - **dead-bx-merge** a 4-byte `bx lr` after a no-return function split by dsd: merge it into the previous symbol
+Store order / alias (TnJ s42, 2026-11-30)
+- **volatile** two stores to different globals in the wrong order: `volatile` on the SPECIFIC fields (not the whole object) + declare the other global at a size that leaves a later store out of range (TnJ func_0203075c: `volatile s32 result` + `volatile s16 prevSel`, 36-40 B struct; ~20000 variants without it)
+- **type-pun** scalars the target keeps in stack slots with direct `[sp,#k]` ldr/str (no pointer code): read them once through `*(u32 *)&x` (or a union member); plain `&x` only works while the pointer survives (TnJ func_020343a4 3420 -> 3476/3520)
+- **block-scope** declare a local inside the block that uses it: block locals get lower vreg indices, the allocator colours by index (TnJ func_01ff9518 insertion block exact)
+- **peephole-alias** clue: a dead spill store is deleted by the peephole only if no memory pcode with flag 0x20 (symbol+nonzero offset folded into the pool constant) sits between it and the reload; offset-0 fields or separate globals do not block it (TnJ func_01ff9518, unsolved)
+- **spill-cost-X** spill cost = 2*X + defs - copies, X = use-regions split by any last-use pcode: a named `d = kN - t;` statement right before a term lowers the cost of CSE temps (TnJ B-spline pair, mwcc-re costdump.py)
+- **named-knot-vreg-order** move one long-lived value in the vreg index order (named local <-> CSE temp, e.g. `k[i+3]` inline instead of `k3`): the allocator simulator (mwcc-re/t/f368fc/sim.py) says which node must move (TnJ func_02011d5c 94 -> 32)
+- **self-ref-ptr** `{ T *t = G->tab; t += j; t->f = rhs; }`: a pointer that refers to itself is not substituted back, so the address loads are scheduled before the RHS (TnJ func_020368fc: right load order, wrong registers)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
