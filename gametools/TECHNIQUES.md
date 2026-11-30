@@ -164,6 +164,9 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **peephole-alias** clue: a dead spill store is deleted by the peephole only if no memory pcode with flag 0x20 (symbol+nonzero offset folded into the pool constant) sits between it and the reload; offset-0 fields or separate globals do not block it (TnJ func_01ff9518, unsolved)
 - **spill-cost-X** spill cost = 2*X + defs - copies, X = use-regions split by any last-use pcode: a named `d = kN - t;` statement right before a term lowers the cost of CSE temps (TnJ B-spline pair, mwcc-re costdump.py)
 - **named-knot-vreg-order** move one long-lived value in the vreg index order (named local <-> CSE temp, e.g. `k[i+3]` inline instead of `k3`): the allocator simulator (mwcc-re/t/f368fc/sim.py) says which node must move (TnJ func_02011d5c 94 -> 32)
+- **opaque-cast** `((T *)(s32)&global)->field` on BOTH the load and the store of a non-zero-offset field: the alias record stays exact, the peephole deletes a dead spill store (TnJ func_01ff9518)
+- **block-cut** mwcc cuts a block when > 100 raw pcodes at a statement start; long blocks run the scheduler's register-pressure mode (limit 14). Keep a block under the cut (`t < (k2 = k[i+2])` in the condition + `k2` in the body saves reloads) (TnJ func_02011d5c, func_020124d8 406 -> 4; mwcc-re/t/s42_fable_*/sc.py, sc2.py, pr.py)
+- **post-ra-resched** a block is scheduled again after RA only if a pcode was inserted/deleted in it: duplicate a statement at the end of both if/else branches (`p += 6;`) so it is merged after RA (TnJ func_020368fc)
 - **self-ref-ptr** `{ T *t = G->tab; t += j; t->f = rhs; }`: a pointer that refers to itself is not substituted back, so the address loads are scheduled before the RHS (TnJ func_020368fc: right load order, wrong registers)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
