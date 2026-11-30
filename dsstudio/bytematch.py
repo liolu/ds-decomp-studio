@@ -25,18 +25,29 @@ TOKENS = config.DATA / "bytematch.json"
 START, END = "<!-- bytematch:start -->", "<!-- bytematch:end -->"
 
 
+MONO_REPO = "liolu/All-nds-decomp-games"  # one ByteMatch project for the whole repository, one version per game
+
+
 def repo_of(g) -> str:
-    """owner/repo of the game's ByteMatch project ('' if none): `bytematch = "owner/repo"` in its game.toml (a game
-    moved into All-nds-decomp-games keeps the ByteMatch page of its old repository), else its GitHub remote."""
+    """owner/repo of the game's ByteMatch project ('' if none). A game of All-nds-decomp-games is a version of the
+    repository's project (its folder name: the CI publishes the artifact <folder>_report), whatever an old
+    `bytematch = "owner/repo"` in its game.toml says (the archived repository it came from); a game with a repository
+    of its own: that key, else its GitHub remote."""
+    if getattr(g, "mono", False):
+        return MONO_REPO
     toml = g.path / "game.toml"
     if toml.exists():
         m = re.search(r'^bytematch\s*=\s*"([^"]+)"', toml.read_text(encoding="utf-8", errors="replace"), re.M)
         if m:
             return m.group(1)
-    if getattr(g, "mono", False):  # one repository for every game: no ByteMatch project of its own yet
-        return ""
     m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", g.remote() or "")
     return m.group(1) if m else ""
+
+
+def page_path(g) -> str:
+    """owner/repo[/version] of the game's ByteMatch page ('' if none)."""
+    repo = repo_of(g)
+    return f"{repo}/{version_of(g)}" if repo and getattr(g, "mono", False) else repo
 
 
 def tokens() -> dict:
@@ -59,7 +70,10 @@ def set_token(g, token: str) -> str:
 
 
 def version_of(g) -> str:
-    """The version name shown on ByteMatch: the game code of the ROM (AR5E), else the config folder (usa)."""
+    """The version name shown on ByteMatch: in All-nds-decomp-games the game's folder (the artifact <folder>_report),
+    else the game code of the ROM (AR5E), else the config folder (usa)."""
+    if getattr(g, "mono", False):
+        return g.path.name
     return g.code or g.version
 
 
@@ -172,7 +186,8 @@ def registered(g) -> bool:
         return False
     if repo in tokens():
         return True
-    req = urllib.request.Request(f"{SITE}/{repo}.svg?label=Code&measure=matched_code_percent",
+    query = f"&version={version_of(g)}" if getattr(g, "mono", False) else ""
+    req = urllib.request.Request(f"{SITE}/{repo}.svg?label=Code&measure=matched_code_percent{query}",
                                  headers={"User-Agent": "ds-decomp-studio (+https://github.com/liolu/ds-decomp-studio)"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
@@ -183,9 +198,10 @@ def registered(g) -> bool:
 
 def badges(g) -> str:
     repo = repo_of(g)
-    page = f"{SITE}/{repo}"
+    page = f"{SITE}/{page_path(g)}"
+    query = f"&version={version_of(g)}" if getattr(g, "mono", False) else ""
     items = [("Code", "matched_code_percent"), ("Data", "matched_data_percent"), ("Functions", "matched_functions")]
-    line = " ".join(f"[![{label}]({page}.svg?label={label}&measure={m})]({page})" for label, m in items)
+    line = " ".join(f"[![{label}]({SITE}/{repo}.svg?label={label}&measure={m}{query})]({page})" for label, m in items)
     return f"{START}\n{line}\n{END}"
 
 

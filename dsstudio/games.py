@@ -362,7 +362,7 @@ class Game:
 
 def _bytematch_repo(g: Game) -> str:
     from . import bytematch  # late import: bytematch does not import games, but keep games light to load
-    return bytematch.repo_of(g)
+    return bytematch.page_path(g)
 
 
 def all_games(include_broken=True) -> list[Game]:
