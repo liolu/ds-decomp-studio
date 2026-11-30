@@ -28,11 +28,25 @@ START, END = "<!-- bytematch:start -->", "<!-- bytematch:end -->"
 MONO_REPO = "liolu/All-nds-decomp-games"  # one ByteMatch project for the whole repository, one version per game
 
 
+def _own_project(g) -> str:
+    """The game's own ByteMatch project: `bytematch = "owner/repo"` in game.toml AND an upload token saved for it.
+    The shared All-nds project was cancelled (2026-11-30: one project per game again); without this, an All-nds game
+    went to MONO_REPO, which has no token, and upload() returned False without a word."""
+    toml = g.path / "game.toml"
+    if not toml.exists():
+        return ""
+    m = re.search(r'^bytematch\s*=\s*"([^"]+)"', toml.read_text(encoding="utf-8", errors="replace"), re.M)
+    return m.group(1) if m and m.group(1) in tokens() else ""
+
+
 def repo_of(g) -> str:
     """owner/repo of the game's ByteMatch project ('' if none). A game of All-nds-decomp-games is a version of the
     repository's project (its folder name: the CI publishes the artifact <folder>_report), whatever an old
     `bytematch = "owner/repo"` in its game.toml says (the archived repository it came from); a game with a repository
     of its own: that key, else its GitHub remote."""
+    own = _own_project(g)
+    if own:
+        return own
     if getattr(g, "mono", False):
         return MONO_REPO
     toml = g.path / "game.toml"
@@ -47,7 +61,7 @@ def repo_of(g) -> str:
 def page_path(g) -> str:
     """owner/repo[/version] of the game's ByteMatch page ('' if none)."""
     repo = repo_of(g)
-    return f"{repo}/{version_of(g)}" if repo and getattr(g, "mono", False) else repo
+    return f"{repo}/{version_of(g)}" if repo and getattr(g, "mono", False) and not _own_project(g) else repo
 
 
 def tokens() -> dict:
@@ -72,7 +86,7 @@ def set_token(g, token: str) -> str:
 def version_of(g) -> str:
     """The version name shown on ByteMatch: in All-nds-decomp-games the game's folder (the artifact <folder>_report),
     else the game code of the ROM (AR5E), else the config folder (usa)."""
-    if getattr(g, "mono", False):
+    if getattr(g, "mono", False) and not _own_project(g):
         return g.path.name
     return g.code or g.version
 
@@ -186,7 +200,7 @@ def registered(g) -> bool:
         return False
     if repo in tokens():
         return True
-    query = f"&version={version_of(g)}" if getattr(g, "mono", False) else ""
+    query = f"&version={version_of(g)}" if getattr(g, "mono", False) and not _own_project(g) else ""
     req = urllib.request.Request(f"{SITE}/{repo}.svg?label=Code&measure=matched_code_percent{query}",
                                  headers={"User-Agent": "ds-decomp-studio (+https://github.com/liolu/ds-decomp-studio)"})
     try:
@@ -226,6 +240,7 @@ def upload(g, log=print) -> bool:
     repo = repo_of(g)
     token = tokens().get(repo)
     if not token:
+        log(f"  ByteMatch : pas de jeton pour {repo or '(aucun projet)'} (studio.py bytematch <jeu> --token bm_...)")
         return False
     report = g.path / "build" / g.version / "report.json"
     if not report.exists():
