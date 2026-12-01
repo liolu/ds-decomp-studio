@@ -37,22 +37,31 @@ def judge(name, f, prof):
 
 dirs = [d for d in sorted(R.iterdir()) if re.fullmatch(r'a\d+', d.name) and (not a.only or d.name in a.only.split(','))]
 todo = []
-for d in dirs:
-    for f in d.glob('*.c'):
-        if f.stem not in unmatched:
-            continue
-        m = re.search(r'profile "([^"]+)"', f.read_text(errors='replace')[:200])
-        profs = [m.group(1)] if m else []
-        # no header: agents rarely write one, and Pokemon Dash r4 near misses were all 1.2/b56 or 1.2/sp2p3
-        profs += [p for p in [(led.get(f.stem) or {}).get('profile'), '2.0/sp1p5', '1.2/sp3', '1.2/b56', '1.2/sp2p3',
-                              '1.2/b56 -flag no-opt_common_subs'] if p and p not in profs]
-        best = None
-        for p in profs:
-            r = judge(f.stem, f, p)
-            if r.get('match'):
-                best = (0, p); break
-            if r.get('status') == 'near' and (best is None or r['diffs'] < best[0]):
-                best = (r['diffs'], p)
+
+
+def classify(f):
+    """Best (diffs, profile) of one draft over its candidate profiles (run in a thread pool: judge is a subprocess)."""
+    m = re.search(r'profile "([^"]+)"', f.read_text(errors='replace')[:200])
+    profs = [m.group(1)] if m else []
+    # no header: agents rarely write one, and Pokemon Dash r4 near misses were all 1.2/b56 or 1.2/sp2p3
+    profs += [p for p in [(led.get(f.stem) or {}).get('profile'), '2.0/sp1p5', '1.2/sp3', '1.2/b56', '1.2/sp2p3',
+                          '1.2/b56 -flag no-opt_common_subs'] if p and p not in profs]
+    best = None
+    for p in profs:
+        r = judge(f.stem, f, p)
+        if r.get('match'):
+            best = (0, p); break
+        if r.get('status') == 'near' and (best is None or r['diffs'] < best[0]):
+            best = (r['diffs'], p)
+    return best
+
+
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+
+files = [f for d in dirs for f in d.glob('*.c') if f.stem in unmatched]
+print(f'judging {len(files)} drafts with {a.j} workers', flush=True)
+with ThreadPoolExecutor(a.j) as ex:
+    for f, best in zip(files, ex.map(classify, files)):
         if best and best[0] == 0:
             print(f'{f.stem}: already MATCH ({best[1]})', flush=True)
         elif best and best[0] <= a.max_diffs:
