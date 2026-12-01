@@ -246,13 +246,19 @@ def main():
     if a.map_relocs:
         print(f'{mapped} donor files renamed through the relocations', flush=True)
     print(f'{len(jobs)} donor files to judge, {skipped} skipped (unknown symbols)', flush=True)
-    res = {}
+    res, miss = {}, {}
     with Pool(a.j) as pool:
         for n, path, prof, st in pool.imap_unordered(_job, jobs):
             if st == 'match' and n not in res:
                 src = Path(path).read_text(encoding='utf-8', errors='replace').lstrip('﻿')
                 (out / (n + '.c')).write_text(src, encoding='utf-8', newline='\n')
                 res[n] = {'status': 'match', 'match': True, 'profile': prof, 'k': [0, 0]}
+            elif n not in res:  # the donor's matching C, renamed for here: the best start for an agent
+                (out / 'miss').mkdir(exist_ok=True)
+                (out / 'miss' / Path(path).name).write_text(
+                    Path(path).read_text(encoding='utf-8', errors='replace').lstrip('﻿'), encoding='utf-8', newline='\n')
+                miss[n] = {'status': st, 'profile': prof, 'donor': path}
+    (out / 'miss.json').write_text(json.dumps(miss, indent=0), encoding='utf-8')
     (out / 'results.json').write_text(json.dumps(res, indent=0), encoding='utf-8')
     print(f'{len(res)} matches -> {out} (workbench.py submit-many {out})')
 

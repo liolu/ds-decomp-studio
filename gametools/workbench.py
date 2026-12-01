@@ -497,8 +497,22 @@ def clang_format(paths: list[Path]) -> None:
         run([pcm, "run", "clang-format", "--files", *rel[i:i + 150]])
 
 
+def case_clash(name: str) -> str | None:
+    """Another src/auto file whose name differs only by case (Sqrt.c vs sqrt.c): on Windows writing NAME.c overwrites it
+    and the undo of a failed submit deletes it (Tom and Jerry USA, 2026-12-01: the BIOS Sqrt stub ate MSL sqrt.c)."""
+    d = ROOT / "src" / "auto"
+    if not d.is_dir():
+        return None
+    for q in d.iterdir():
+        if q.stem.lower() == name.lower() and q.stem != name:
+            return q.relative_to(ROOT).as_posix()
+    return None
+
+
 def cmd_submit(a) -> None:
     f = function(a.name)
+    if case_clash(a.name):
+        return out({"ok": False, "error": f"{a.name}: {case_clash(a.name)} differs only by case (same file on Windows)"})
     if covered(f["addr"]):
         return out({"ok": False, "error": f"{a.name} is already in {covered(f['addr'])}"})
     source = Path(a.file).read_text(encoding="utf-8", errors="replace")
@@ -555,6 +569,9 @@ def cmd_submit_many(a) -> None:
         select_module(n)
         f = function(n)
         if covered(f["addr"]):
+            continue
+        if case_clash(n):
+            res[n]["submit"] = "case clash with " + case_clash(n)
             continue
         # .init / other code sections: not a .text file; except C++ static initializers, which integrate() writes
         # into .init with their .ctor pointer
