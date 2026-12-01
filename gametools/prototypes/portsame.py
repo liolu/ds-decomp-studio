@@ -26,10 +26,10 @@ def _job(args):
     name, path, prof = args
     import workbench as wb
     src = Path(path).read_text(encoding='utf-8', errors='replace').lstrip('﻿')
-    wb.select_module(name)
-    try:
+    try:  # select_module/judge may sys.exit: a dead pool worker hangs imap_unordered forever
+        wb.select_module(name)
         r = wb.judge(name, src, prof)
-    except Exception as e:  # noqa: BLE001
+    except BaseException as e:  # noqa: BLE001
         return name, path, prof, 'error ' + str(e)[:80]
     return name, path, prof, r.get('status')
 
