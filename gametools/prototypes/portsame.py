@@ -69,13 +69,30 @@ class Layout:
         out = []
         for fr, k, to, tm in self.relocs.get(m, []):
             if a <= fr < a + s:
-                out.append((fr - a, k, self.byaddr.get(tm, {}).get(to), tm))
+                out.append((fr - a, k, self.at(tm, to), tm))
         return out
 
+    def at(self, mod, addr):
+        """Name of the symbol at `addr`, else of the data symbol that contains it (`&table.field`, `table + 8`)."""
+        ba = self.byaddr.get(mod, {})
+        if addr in ba:
+            return ba[addr]
+        if not hasattr(self, '_sorted'):
+            self._sorted = {}
+        if mod not in self._sorted:
+            self._sorted[mod] = sorted(ba)
+        import bisect
+        keys = self._sorted[mod]
+        i = bisect.bisect_right(keys, addr) - 1
+        if i >= 0 and addr - keys[i] < 0x1000 and not ba[keys[i]].startswith('func_'):
+            return ba[keys[i]]
+        return None
 
-def rename_map(donor: 'Layout', here: 'Layout', name: str) -> dict | None:
-    """{donor symbol: this project's symbol} for the relocations of `name`, paired by offset (same code), else None."""
-    d, h = donor.refs(name), here.refs(name)
+
+def rename_map(donor: 'Layout', here: 'Layout', name: str, hname: str | None = None) -> dict | None:
+    """{donor symbol: this project's symbol} for the relocations of `name` (`hname` here), paired by offset (same
+    code), else None."""
+    d, h = donor.refs(name), here.refs(hname or name)
     if d is None or h is None or len(d) != len(h):
         return None
     mp = {}
@@ -89,12 +106,29 @@ def rename_map(donor: 'Layout', here: 'Layout', name: str) -> dict | None:
     return mp
 
 
+_STEMS = None
+
+
+def donor_stems_of(donor: Path) -> set:
+    """Names of the donor's source files (a donor file of the same name wins over a position pair)."""
+    global _STEMS
+    if _STEMS is None:
+        _STEMS = {p.stem for p in (donor / 'src').rglob('*.c*')}
+    return _STEMS
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out'); ap.add_argument('--from', dest='frm', required=True); ap.add_argument('-j', type=int, default=8)
     ap.add_argument('--map-relocs', action='store_true',
                     help='rename the donor symbols to this version\'s, pairing the relocations of the function by offset')
+    ap.add_argument('--pair-order', action='store_true',
+                    help='also pair functions whose names differ (region versions with shifted addresses): each '
+                         'module function lists are aligned by size, the donor file is renamed to this version name '
+                         'and its symbols mapped through the relocations (implies --map-relocs)')
     a = ap.parse_args()
+    if a.pair_order:
+        a.map_relocs = True
     import project
     import hunt
     donor = Path(a.frm).resolve()
@@ -142,25 +176,67 @@ def main():
     dl = hl = None
     if a.map_relocs:
         dl, hl = Layout(donor / 'config' / dver / 'arm9'), Layout(project.ARM9)
+    pair = {}  # donor function name -> this version's name, for --pair-order
+    if a.pair_order:
+        import difflib
+        for m in dl.mods:
+            df = sorted((v[1], v[2], k) for k, v in dl.func.items() if v[0] == m)
+            hf = sorted((v[1], v[2], k) for k, v in hl.func.items() if v[0] == m)
+            sm = difflib.SequenceMatcher(None, [x[1] for x in df], [x[1] for x in hf], autojunk=False)
+            for i, j, n in sm.get_matching_blocks():
+                for k in range(n):
+                    if df[i + k][2] != hf[j + k][2]:
+                        pair[df[i + k][2]] = hf[j + k][2]
+        print(f'{len(pair)} functions paired by position with a different name', flush=True)
+    gmap = {}  # donor symbol -> this version's, from the relocations of every paired function (named data, SDK names)
+    if dl is not None:
+        votes = {}
+        for dn_ in dl.func:
+            hn_ = pair.get(dn_, dn_ if dn_ in hl.func else None)
+            if hn_ is None:
+                continue
+            for k_, v_ in (rename_map(dl, hl, dn_, hn_) or {}).items():
+                votes.setdefault(k_, set()).add(v_)
+            if hn_ != dn_:
+                votes.setdefault(dn_, set()).add(hn_)
+        gmap = {k_: next(iter(v_)) for k_, v_ in votes.items() if len(v_) == 1 and k_ not in known}
+        print(f'{len(gmap)} donor names translated through the relocations of the paired functions', flush=True)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     (out / 'src').mkdir(exist_ok=True)
     for f in list((donor / 'src').rglob('*.c')) + list((donor / 'src').rglob('*.cpp')):
-        n = f.stem
+        n = dn = f.stem
+        if n not in unmatched and pair.get(n) in unmatched and pair[n] not in (donor_stems := donor_stems_of(donor)):
+            n = pair[dn]
         if n not in unmatched:
             continue
         text = f.read_text(encoding='utf-8', errors='replace')
+        if n != dn:
+            text = re.sub(r'\b' + re.escape(dn) + r'\b', n, text)
         bad = [s for s in SYM.findall(text) if s != n and s not in known]
-        if bad and dl is not None:
-            mp = rename_map(dl, hl, n)
+        if (bad or n != dn) and dl is not None:
+            mp = rename_map(dl, hl, dn, n)
+            if mp is None and n != dn:
+                skipped += 1
+                continue
             if mp:
                 text = re.sub(r'\b(' + '|'.join(map(re.escape, sorted(mp, key=len, reverse=True))) + r')\b',
                               lambda x: mp[x.group(1)], text)
                 bad = [s for s in SYM.findall(text) if s != n and s not in known]
                 if not bad:
                     mapped += 1
-                    p2 = out / 'src' / f.name
+                    p2 = out / 'src' / (n + f.suffix)
                     p2.write_text(text, encoding='utf-8', newline='\n')
                     f = p2
+        if gmap:
+            ids = set(re.findall(r'\b[A-Za-z_@][\w@$]*\b', text))
+            g = {k_: gmap[k_] for k_ in ids if k_ in gmap and k_ != n}
+            if g:
+                text = re.sub(r'\b(' + '|'.join(map(re.escape, sorted(g, key=len, reverse=True))) + r')\b',
+                              lambda x: g[x.group(1)], text)
+                bad = [s for s in SYM.findall(text) if s != n and s not in known]
+                p2 = out / 'src' / (n + f.suffix)
+                p2.write_text(text, encoding='utf-8', newline='\n')
+                f = p2
         if bad:
             skipped += 1
             continue
