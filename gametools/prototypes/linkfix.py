@@ -1,7 +1,11 @@
-"""linkfix.py NINJA.LOG [--drop] : repair the `Undefined` link errors of agent matches that judge cannot see (it masks bl and
+"""linkfix.py NINJA.LOG [--drop] | --sources DIR : repair the `Undefined` link errors of agent matches that judge cannot see (it masks bl and
 literal names). From the game dir, on a log of a failed `ninja`.
  - `func_x(void*)`: a C++ source declares a callee without extern "C", so the name is mangled: adds extern "C" to the declaration.
  - `data_0212F9C4`: upper-case address, symbols are lower-case: lower-cases the name in the source.
+ - `func_0202d478` renamed since the attempt was written (names.apply: _s32_div_f): the symbol at that address in
+   symbols.txt replaces the name in the source (HoM r51, 2026-12-03).
+ - `data_ov112_020ec4f4` that symbols.txt only has as a label (a word read inside another object): added as an absolute
+   symbol to config/<v>/arm9/lcf_symbols.txt, like the earlier hand fixes (HoM r51 `i`, split-symbol-pool).
  - anything else (`func_020e33ac`, a call to a label inside a function, or a symbol that does not exist): with --drop the
    referencing file goes to build/culprits/ like find_culprits does, otherwise it is only listed.
 Technique id: linkfix. Rerun ninja after it: the linker reports new names once the first ones are gone."""
@@ -49,9 +53,53 @@ def add_extern_c(text, name):
     return new if n else None
 
 
+ADDR = re.compile(r'(?:func|data)_(?:ov(\d+)_)?([0-9a-fA-F]{8})$')
+
+
+def symbol_table():
+    """{(overlay or None, addr): (name, kind)} from every symbols.txt of the version."""
+    tab = {}
+    for f in project.ARM9.rglob('symbols.txt'):
+        ov = re.search(r'ov(\d+)', f.parent.name)
+        ov = int(ov.group(1)) if ov and f.parent.parent.name == 'overlays' else None
+        for m in re.finditer(r'^(\S+) kind:(\w+)\S* addr:0x([0-9a-fA-F]+)', f.read_text(encoding='utf-8', errors='replace'), re.M):
+            tab[(ov, int(m.group(3), 16))] = (m.group(1), m.group(2))
+    return tab
+
+
+def by_address(sym, tab):
+    """('rename', new) | ('absolute', line) | None for an undefined func_/data_ name."""
+    m = ADDR.match(sym)
+    if not m:
+        return None
+    ov = int(m.group(1)) if m.group(1) else None
+    addr = int(m.group(2), 16)
+    hit = tab.get((ov, addr))
+    if hit is None:
+        return None
+    name, kind = hit
+    if name != sym and kind in ('function', 'data', 'bss'):
+        return ('rename', name)
+    if name == sym and kind == 'label' and sym.startswith('data_'):
+        return ('absolute', f'{sym} = 0x{addr:08x};')
+    return None
+
+
 def main():
+    if sys.argv[1] == '--sources':  # linkfix.py --sources DIR: fix_source on every DIR/*.c|.cpp, before submit-many
+        tab = symbol_table()
+        for f in sorted(Path(sys.argv[2]).glob('*.c*')):
+            t = f.read_text(encoding='utf-8')
+            new, notes = fix_source(t, tab)
+            if new != t:
+                f.write_text(new, encoding='utf-8', newline='\n')
+            if notes:
+                print(f.name, notes)
+        return
     und = parse(Path(sys.argv[1]).read_text(encoding='utf-8', errors='replace'))
     bad, fixed = set(), 0
+    tab = symbol_table()
+    lcf = project.ARM9 / 'lcf_symbols.txt'
     for sym, objs in sorted(und.items()):
         mangled = re.match(r'(\w+)\(', sym)
         for obj in sorted(objs):
@@ -65,7 +113,16 @@ def main():
             elif re.fullmatch(r'data_(ov\d+_)?[0-9A-Fa-f]{8}', sym) and sym != sym.lower():
                 new = t.replace(sym, sym.lower())
             else:
-                new = None
+                new, act = None, by_address(sym, tab)
+                if act and act[0] == 'rename':
+                    new = re.sub('(?<![0-9A-Za-z_])' + re.escape(sym) + '(?![0-9A-Za-z_])', act[1], t)
+                elif act and act[0] == 'absolute':
+                    old = lcf.read_text(encoding='utf-8') if lcf.exists() else ''
+                    if act[1] not in old:
+                        lcf.write_text(old.rstrip('\n') + '\n' + act[1] + '\n', encoding='utf-8', newline='\n')
+                    print('absolute', act[1])
+                    fixed += 1
+                    continue
             if new is None or new == t:
                 print('unfixable', sym, '<-', obj)
                 bad.add(p.relative_to(project.ROOT).as_posix())
@@ -76,6 +133,27 @@ def main():
     if bad and '--drop' in sys.argv:
         find_culprits.drop(sorted(bad), project.BUILD.parent / 'culprits' / time.strftime('%Y%m%d-%H%M%S'))
         print('dropped', len(bad))
+
+
+
+def fix_source(text, tab=None, lcf=None):
+    """Before a submit, with no build: renames every func_/data_ placeholder that is no longer a symbol name to the
+    symbol at its address, and adds absolute lcf symbols for data placeholders that are only labels. Returns
+    (text, notes)."""
+    tab = tab if tab is not None else symbol_table()
+    notes = []
+    for sym in sorted(set(re.findall(r'(?<![0-9A-Za-z_])((?:func|data)_(?:ov\d+_)?[0-9a-fA-F]{8})(?![0-9A-Za-z_])', text))):
+        act = by_address(sym, tab)
+        if act and act[0] == 'rename':
+            text = re.sub('(?<![0-9A-Za-z_])' + re.escape(sym) + '(?![0-9A-Za-z_])', act[1], text)
+            notes.append(f'{sym} -> {act[1]}')
+        elif act and act[0] == 'absolute':
+            lcf = lcf or project.ARM9 / 'lcf_symbols.txt'
+            old = lcf.read_text(encoding='utf-8') if lcf.exists() else ''
+            if act[1] not in old:
+                lcf.write_text(old.rstrip('\n') + '\n' + act[1] + '\n', encoding='utf-8', newline='\n')
+            notes.append(act[1])
+    return text, notes
 
 
 if __name__ == '__main__':

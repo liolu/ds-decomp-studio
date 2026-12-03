@@ -183,7 +183,7 @@ def main():
         for p in sorted((root / 'build/hunt/flagsweep/match').glob('*.c')):
             f = open_names.get(p.stem)
             if f:
-                found.append((f[0], f[1], f[2], p.read_text(encoding='utf-8')))
+                found.append((f[0], f[1], f[2], p.read_text(encoding='utf-8-sig')))
         print(len(found), 'matches to integrate')
         if found:
             from pipeline_lock import pipeline_lock

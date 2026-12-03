@@ -11,6 +11,7 @@ C editor. Every command prints one JSON object.
     python tools/workbench.py datacheck FILE.c           # compile, compare every data symbol it defines with the ROM
     python tools/workbench.py header include/engine.h NEW.h   # replace a shared header, kept only if the ROM matches
     python tools/workbench.py splits                     # functions dsd probably merged (called in their middle)
+    python tools/workbench.py merge NAME [COUNT]               # glue the COUNT fragments after NAME into it (C++ landing pads)
     python tools/workbench.py split NAME 0xADDR          # cut NAME at ADDR in symbols.txt, kept only if the ROM matches
 
 Matches are judged like auto_match does (bl targets and literal pool words masked), with the fake-match gate
@@ -490,6 +491,38 @@ def save_pending(p: list[dict]) -> None:
     PENDING.write_text(json.dumps(p, indent=1), encoding="utf-8")
 
 
+REFUSED = WORK / "refused.json"
+
+
+def source_key(src: str) -> str:
+    """md5 of a source without its BOM and first-line compiler marker: the same attempt under any profile."""
+    import hashlib
+    body = re.sub(r"^\s*/\*\s*compiler:[^\n]*\*/[ \t]*\n", "", src.lstrip("﻿"))
+    return hashlib.md5(body.strip().encode("utf-8")).hexdigest()
+
+
+def load_refused() -> dict:
+    """{name: [source_key, ...]}: matches that `submit-many` could not keep (ROM differs, build error)."""
+    try:
+        return json.loads(REFUSED.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def record_refused(srcs: dict) -> None:
+    """Remembers each refused (name, source) so sweeps (attemptsweep.py) do not hand the same file in again
+    (HoM r52, 2026-12-03: 38 of 59 old matches had been refused before and were retried)."""
+    if not srcs:
+        return
+    led = load_refused()
+    for n, src in srcs.items():
+        k = source_key(src)
+        if k not in led.setdefault(n, []):
+            led[n].append(k)
+    WORK.mkdir(parents=True, exist_ok=True)
+    REFUSED.write_text(json.dumps(led, indent=1, sort_keys=True), encoding="utf-8")
+
+
 def clang_format(paths: list[Path]) -> None:
     pcm = shutil.which("pre-commit")
     rel = [p.relative_to(ROOT).as_posix() for p in paths]
@@ -579,7 +612,10 @@ def cmd_submit_many(a) -> None:
                 n.startswith("__sinit_") and am.code_section(f["addr"]) == ".init"):
             res[n]["submit"] = "not in .text"
             continue
-        src = (d / f"{n}.c").read_text(encoding="utf-8", errors="replace")
+        sf = d / f"{n}.c"
+        if not sf.exists():  # C++ drafts (-Cpp_exceptions, extern "C"): integrate() keeps them as .cpp
+            sf = d / f"{n}.cpp"
+        src = sf.read_text(encoding="utf-8", errors="replace")
         r = judge(n, src, res[n]["profile"])
         if r["match"]:
             if r["profile"] != f"{am.COMPILERS[0][0]} {am.COMPILERS[0][1]}".strip() and not src.startswith(am.MARKER):
@@ -671,10 +707,13 @@ def cmd_submit_many(a) -> None:
                          "time": time.strftime("%Y-%m-%d %H:%M")})
             res[f["name"]]["submit"] = True
             done.append(f["name"])
+        refused = {}
         for mod, f, src in items:
             if f["name"] not in done:
                 res[f["name"]]["submit"] = "ROM differs"
+                refused[f["name"]] = src
         save_pending(pend)
+        record_refused(refused)
     (d / "results.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     out({"ok": True, "submitted": len(done), "failed": len(items) - len(done), "pending": len(pend)})
 
@@ -1098,6 +1137,48 @@ def cmd_split(a) -> None:
          "note": "symbols.txt changed, ROM byte-identical, disassembly regenerated (not committed)"})
 
 
+def cmd_merge(a) -> None:
+    """Glue NAME and the COUNT function symbols right after it into one function (the inverse of split): mwcc -Cpp_exceptions
+    puts a function's landing pads after its return, and dsd cut them into func_ fragments nobody calls."""
+    f = function(a.name)
+    if covered(f["addr"]):
+        return out({"ok": False, "error": f"{a.name} is already matched in {covered(f['addr'])}"})
+    syms = [s for s in symbols() if s["kind"] == "function"]
+    i = next(k for k, s in enumerate(syms) if s["name"] == a.name)
+    end, parts = f["addr"] + f["size"], []
+    for s in syms[i + 1:i + 1 + a.count]:
+        if s["addr"] != end or covered(s["addr"]):
+            return out({"ok": False, "error": f"{s['name']} does not follow {a.name} directly, or is matched"})
+        refs = [r for r in relocs() if r[2] == s["addr"]]
+        if refs:
+            return out({"ok": False, "error": f"{s['name']} is referenced at 0x{refs[0][0]:08x}: a real function"})
+        parts.append(s["name"]); end += s["size"]
+    if len(parts) != a.count:
+        return out({"ok": False, "error": "not enough functions after it"})
+    text = project.SYMBOLS.read_text(encoding="utf-8")
+    line = re.search(rf"^{re.escape(a.name)} kind:function\((arm|thumb),size=0x[0-9a-f]+\)(.*)$", text, re.M)
+    if not line:
+        return out({"ok": False, "error": "symbol line not found"})
+    new = text[:line.start()] + f"{a.name} kind:function({line.group(1)},size=0x{end - f['addr']:x}){line.group(2)}" + text[line.end():]
+    for n in parts:
+        new = re.sub(rf"^{re.escape(n)} kind:function\(.*\n", "", new, count=1, flags=re.M)
+    with pipeline_lock("workbench"):
+        old = project.SYMBOLS.read_bytes()
+        journal_begin([project.SYMBOLS, project.DELINKS])
+        project.SYMBOLS.write_text(new, encoding="utf-8", newline="\n")
+        ok, build = rom_check()
+        if not ok:
+            project.SYMBOLS.write_bytes(old)
+            journal_end()
+            rom_check()
+            return out({"ok": False, "error": "the ROM no longer builds byte-identical: undone", "build": build[-60000:]})
+        shutil.rmtree(project.ASM_DIR, ignore_errors=True)
+        run(["ninja", "dis"])
+        journal_end()
+    out({"ok": True, "function": a.name, "merged": parts, "size": end - f["addr"],
+         "note": "symbols.txt changed, ROM byte-identical, disassembly regenerated (not committed)"})
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1122,9 +1203,13 @@ def main():
     p.add_argument("addr")
     p.add_argument("--new-name")
     p.set_defaults(fn=cmd_split)
+    p = sub.add_parser("merge")
+    p.add_argument("name")
+    p.add_argument("count", type=int, nargs="?", default=1)
+    p.set_defaults(fn=cmd_merge)
     a = ap.parse_args()
     key = getattr(a, "name", None) or getattr(a, "target", None)
-    if key and a.cmd in ("info", "judge", "submit", "data", "split"):
+    if key and a.cmd in ("info", "judge", "submit", "data", "split", "merge"):
         select_module(key)
     for stream in (sys.stdout, sys.stderr):
         try:

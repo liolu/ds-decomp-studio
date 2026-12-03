@@ -66,7 +66,7 @@ def compile_diffs(items, mwcc, extra):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp); (work / 'objs').mkdir()
         for i, it in enumerate(items):
-            (work / f'v{i}.c').write_text(it[3])
+            (work / f'v{i}.c').write_text(it[3].lstrip(chr(0xfeff)), encoding='utf-8')
         pending, nofail = list(range(len(items))), '-nofail'
         while pending:
             files = ' '.join(f'v{i}.c' for i in pending)
