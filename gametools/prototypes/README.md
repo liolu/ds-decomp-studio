@@ -18,6 +18,9 @@ Current prototypes (details in each docstring and in `../TECHNIQUES.md`):
 
 | file | runs in protorun | what |
 |---|---|---|
+| arrayglobal.py | yes | `extern T data_X;` -> `extern s32 data_X[];` (HoM: 3 matches out of 51 near misses) |
+| bitfield.py | yes | m2c shift pairs -> bitfield reads (dead end on HoM: code unchanged) |
+| besttry.py | no | index name -> best earlier attempt in build/hunt; `seed` an agent dir with it |
 | profextra.py | yes | judge the C on every compiler profile hunt knows + 1.2/sp2p3 and -O1/-O2/-O4,s variants |
 | declperm.py | yes | random orders of the local declarations (callee-saved register order) |
 | declclimb.py | no | hill climb on the declaration order (one line moved per step, parallel) |

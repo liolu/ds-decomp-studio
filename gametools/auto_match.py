@@ -399,6 +399,25 @@ def code_style(addr: int, size: int) -> str:
     return "other"
 
 
+# Thumb profiles beyond COMPILERS (+ " -thumb"). 1.2 returns from Thumb with `pop {..., pc}` unless the target is
+# arm7tdmi, which gives `pop {r4-r7}; pop {r3}; bx r3` (interworking return): without `-proc arm7tdmi` on 1.2/sp3 no
+# profile came close on the ov123 crypto code of Heroes of Mana (func_ov123_020ab624 AES key unwrap: 1012 -> 1 diff,
+# 2026-12-04). no-opt_strength_reduction keeps the target's per-iteration multiplies (exact size there).
+THUMB_EXTRA = [("1.2/sp3", "-proc arm7tdmi"), ("1.2/sp3", "-proc arm7tdmi -flag no-opt_strength_reduction"),
+               ("1.2/sp2p3", "-proc arm7tdmi -flag no-opt_strength_reduction"),
+               ("2.0/sp1p5", "-flag no-opt_strength_reduction")]
+
+
+def thumb_profiles() -> list[str]:
+    """every profile string to judge a Thumb function with (COMPILERS then THUMB_EXTRA, each + -thumb)."""
+    out = []
+    for v, e in COMPILERS + [c for c in THUMB_EXTRA if c not in COMPILERS and (MWCC_ROOT / c[0] / "mwccarm.exe").exists()]:
+        p = " ".join(f"{v} {e.replace('-thumb', '')} -thumb".split())  # compilers.txt entries may already say -thumb
+        if p not in out:
+            out.append(p)
+    return out
+
+
 def profiles_for(name: str, size: int, addr: int, prior: bool = True) -> list[tuple[str, str]]:
     """Compiler profiles worth trying for one function (all of them when in doubt; AUTO_ALL_PROFILES=1 forces that).
     With the game prior: the profiles of the nearest matched neighbours come first (and are added when the census left

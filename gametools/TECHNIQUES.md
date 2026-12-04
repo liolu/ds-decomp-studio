@@ -42,6 +42,20 @@ Three levels:
 
 ## Prototypes (studio/gametools/prototypes) - see prototypes/README.md
 
+- **array-global** `prototypes/arrayglobal.py NAME FILE.c` (proto_run): `extern T data_X;` -> `extern s32 data_X[];`,
+  word fields `M2C_FIELD(&data_X, s32 *, K)` -> `data_X[K/4]`, other uses read the array through T. mwccarm
+  materialises an array symbol differently (register allocation, literal-pool order). HoM 2026-12-04: 51 near misses
+  (<= 40 diffs) -> 3 MATCH (func_ov111_020e9a64 10, func_ov121_020f3c60 13, func_ov117_020e754c 28 diffs; relcheck
+  SAME) + 1 closer, from an Opus find on func_ov120_020ee458 (26 -> 8)
+- **besttry-index** `prototypes/besttry.py build | NAME... | seed DIR NAMES`: index name -> 5 best earlier attempts over
+  every build/hunt/**/results.json (HoM: 469 files, 3823 functions, 3 min to build, 0.3 s per lookup); `seed` puts
+  the best one in an agent dir in place of a raw m2c draft. Agents could not scan build/hunt in 2 min and rewrote
+  from m2c (func_ov120_020ee458 had a 26-diff file in r3535)
+- **thumb-arm7tdmi** (auto_match.THUMB_EXTRA, used by workbench judge/info and fj): Thumb functions are also tried on
+  `1.2/sp3 -proc arm7tdmi` (+ no-opt_strength_reduction) and `1.2/sp2p3 -proc arm7tdmi -flag
+  no-opt_strength_reduction`: the `pop {r4-r7}; pop {r3}; bx r3` return of 1.2. HoM func_ov123_020ab624 (AES key
+  unwrap) 1012 -> 1 diff found by fj alone
+
 - **sonnet-suite** `prototypes/sonnet/` (2026-11-28, see its README): **line-diff** `linediff.py` (diff per C line + register story), **distill-rules** `distill.py` (miss->match pairs -> token rules + Sonnet-written rules/, replayed with yield stats), **evolve** `evolve.py` (population + crossover + Sonnet children from linediff briefs), **equiv** `equiv.py` (unicorn: same program or not), **struct-scan** `structs.py` (field layouts per module), **fam-round** `famround.py` (one Sonnet per family + shared rule), `dataset.py` (asm->C pairs for a Qwen LoRA), `router.py` (worker per function by yield/cost)
 - **profdecl** `prototypes/profdecl.py DIR`: every near miss of DIR x 3 base profiles x all local-declaration orders (<= 120), batched compiles, any module; matches -> DIR/match (submit-many). HoM 2026-11-29: 313 near misses -> 5 matches (the same 5 Opus found by hand: wrong header profile + decl order), 37 closer
 - **flagsweep-overlays** `prototypes/flagsweep.py --src DIR --all-modules --pairs`: every mwcc option and `-flag no-opt_*` pragma on the near misses of ALL modules (overlays, ITCM), base = the file header's profile; then `workbench.py submit-many build/hunt/flagsweep/match` (HoM 2026-11-28: 313 overlay near misses -> 9 matches, no-opt_dead_assignments, no-opt_propagation, no-opt_lifetimes, no-opt_arithtransformation, -O2,p, -proc v5t). Never run on the overlays of the other games yet
@@ -202,6 +216,9 @@ The search tools mark what they add (`hunt_pad`, `hunt_t`, `hunt_v`), so the che
 to hide it: replace it.
 
 ## Known dead ends (do not retry without a new idea)
+- **bitfield-u32** `prototypes/bitfield.py` (m2c `(u32) (E << A) >> B` -> read through a bitfield struct at E's
+  address): HoM 2026-12-04, 15 near misses with such pairs -> the compiled code is identical every time (0 changed).
+  The 293 -> 26 of func_ov120_020ee458 came from the rewrite around it, not from the bitfields
 - (SOLVED 2026-11-10: profile `-pragma "opt_propagation off"` + first arg in a block local) 5th stack-argument register order for calls to func_0203d498 (TnJ func_02016a94, 020116d8, 0200d854, 02028714)
 - "param kept in r0 + copy" (TnJ func_02013198, func_02031cf0): copies/u32/const/inline all coalesce
 - func_0203075c: sub hoisted above str only with a longer chain (~7500 variants + permuter)

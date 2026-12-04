@@ -47,7 +47,7 @@ def judge_one(name):
         d, _ = wbm.starting_draft(name)
         open(p, 'w', encoding='utf-8', newline='\n').write(d or '')
     src = open(p, encoding='utf-8', errors='replace').read()
-    profs = ([f"{v} {e} -thumb".replace('  ', ' ') for v, e in wbm.am.COMPILERS] if f['mode'] == 'thumb'
+    profs = (wbm.am.thumb_profiles() if f['mode'] == 'thumb'
              else [f'{v} {e}'.strip() for v, e in wbm.am.profiles_for(name, f['size'], f['addr'])])
     best, ncomp, t0 = None, 0, time.time()
     for prof in profs:

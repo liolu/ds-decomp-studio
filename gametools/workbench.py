@@ -362,7 +362,7 @@ def cmd_info(a) -> None:
         draft, origin = starting_draft(a.name)
     out({"name": f["name"], "addr": f"0x{f['addr']:08x}", "size": size, "mode": f["mode"],
          "matched": bool(src_file), "file": src_file, "auto_tools": f["mode"] == "arm",
-         "profiles": ([f"{v} {e} -thumb".replace("  ", " ") for v, e in am.COMPILERS] if f["mode"] == "thumb" else [f"{v} {e}".strip() for v, e in am.profiles_for(f["name"], size, f["addr"])]),
+         "profiles": (am.thumb_profiles() if f["mode"] == "thumb" else [f"{v} {e}".strip() for v, e in am.profiles_for(f["name"], size, f["addr"])]),
          "asm_only": bool(am.ASM_ONLY.search(am.function_asm(f["name"]) or "")),
          "asm": am.function_asm(f["name"]) or "", "draft": draft or "", "draft_from": origin,
          "lines": pc.disasm(pc.target_bytes(f["addr"], size), f["addr"]),  # objdump text: look-alike search
@@ -435,7 +435,7 @@ def judge(name: str, source: str, profile: str | None = None) -> dict:
             return {"status": "refused", "match": False, "why": f"fake match: {why}. Write plain C only."}
     thumb = f["mode"] == "thumb"
     if thumb:
-        profiles = [profile] if profile else [f"{v} {e} -thumb".replace("  ", " ") for v, e in am.COMPILERS]
+        profiles = [profile] if profile else am.thumb_profiles()
     else:
         profiles = [profile] if profile else [f"{v} {e}".strip() for v, e in am.profiles_for(name, size, addr)]
     target = pc.target_bytes(addr, size)
