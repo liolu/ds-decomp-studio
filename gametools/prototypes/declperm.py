@@ -19,6 +19,21 @@ def split_decls(lines, name):
     while not lines[i0].rstrip().endswith('{'):
         i0 += 1
     i0 += 1
+    # initialised locals `T x = E;` (one declarator, no call in the type) -> `T x;` + `x = E;` after the last
+    # declaration, in their original order (HoM r55 list21: declperm found "0 orders" on such functions). `lines` is
+    # changed in place: every caller builds its variants from it.
+    INIT = re.compile(r'^(\s+)((?:const\s+|unsigned\s+|signed\s+|struct\s+)*[A-Za-z_]\w*[\s\*]+)(\w+)\s*=\s*([^;{]+);\s*$')
+    k, inits = i0, []
+    while k < len(lines) and (re.match(r'^\s+[A-Za-z_][\w \*\[\]]*(,[\w \*\[\]]+)*;\s*$', lines[k]) or INIT.match(lines[k])):
+        m = INIT.match(lines[k])
+        if m and m.group(2).strip() not in ('return', 'else', 'goto'):
+            lines[k] = f'{m.group(1)}{m.group(2).rstrip()} {m.group(3)};'.replace('* ', '*').replace(' *', ' *')
+            inits.append(f'{m.group(1)}{m.group(3)} = {m.group(4).strip()};')
+        elif m:
+            break
+        k += 1
+    if inits:
+        lines[k:k] = inits
     j = i0
     decl = []
     while j < len(lines) and re.match(r'^\s+[A-Za-z_][\w \*\[\]]*(,[\w \*\[\]]+)*;\s*$', lines[j]):

@@ -61,7 +61,7 @@ def main():
     ap.add_argument("--dag", action="store_true", help="print the dependency graph of the first pick of each pass")
     a = ap.parse_args()
     dev = frida.get_local_device()
-    args = [str(radump.MWCC)] + radump.FLAGS + ["-i", str(radump.ROOT / "projets/tom-and-jerry-tales/include"),
+    args = [str(radump.MWCC)] + radump.flags_for(a.file) + ["-i", str(radump.INCLUDE),
                                                  "-c", Path(a.file).name, "-o", "radump_tmp.o"]
     pid = dev.spawn(args, cwd=str(Path(a.file).resolve().parent)); s = dev.attach(pid); ev = []
     sc = s.create_script(JS); sc.on("message", lambda m, d: ev.append(m["payload"]) if m["type"] == "send" else print(m)); sc.load()

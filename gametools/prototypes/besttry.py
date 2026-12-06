@@ -4,15 +4,22 @@ Run from the game dir.
   besttry.py build                   (re)build build/hunt/besttry.json (incremental: a results.json is re-read only if
                                      its mtime changed; first run on Heroes of Mana: 470 files)
   besttry.py NAME [NAME...]          the 5 best attempts of each name (status, diffs, profile, file)
+  besttry.py profcheck DIR            fix the -profile flag of every DIR/NAME.c|.cpp header against the target
   besttry.py seed DIR NAMES|@LIST    copy the best attempt of each name to DIR/NAME.c|.cpp (with its profile line),
-                                     only where DIR has no file yet or holds a raw m2c draft (no better file there)
+                                     only where DIR has no file yet or holds a raw m2c draft (no better file there);
+                                     --better: also replace a file when a missdb entry ranks first (old -> .prev)
 
 Why (HoM r53, 2026-12-04): agents were told to "look for better earlier attempts under build/hunt/**"; the scan of 470
 results.json took more than 2 minutes per agent and timed out, so they rewrote from raw m2c drafts. mk48.py also only
 looked at the tour1 dirs when it picked the starting file. Rank: match < near < size < compile, then diffs. Files
-without a results.json entry are not indexed (their status is unknown). Technique id: besttry-index."""
-import json, os, re, shutil, sys
+without a results.json entry are not indexed (their status is unknown). Technique id: besttry-index.
+
+The miss database (missdb.sqlite, every judged AI/hand miss) is merged in at lookup time: its entries show as
+`missdb#ID` and `seed` writes their code. HoM r55 list9: missdb held far better starts than build/hunt (ov123 7 vs
+20 diffs, e966c 6 vs 30, bb518 5 vs 17)."""
+import json, os, re, shutil, sqlite3, sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 HUNT = Path('build/hunt')
 IDX = HUNT / 'besttry.json'
@@ -68,10 +75,43 @@ def build(quiet=False):
     return best
 
 
-def load():
-    if not IDX.exists():
-        return build(quiet=True)
-    return json.loads(IDX.read_text(encoding='utf-8'))['best']
+MISSDB = Path(os.environ.get('MISSDB') or Path(__file__).resolve().parents[3] / 'missdb.sqlite')
+
+
+def _missdb(names):
+    """name -> [[rank, diffs, profile, 'missdb#ID'], ...] for this game (near/size only, best first). One indexed
+    query per name (misses_fn = game, func): a scan of the whole game reads GBs of code pages."""
+    if not MISSDB.exists() or not names:
+        return {}
+    out = {}
+    try:
+        from project import ROOT
+        c = sqlite3.connect(f'file:{MISSDB}?mode=ro', uri=True, timeout=30)
+        for n in names:
+            rows = c.execute("SELECT status, diffs, profile, id FROM misses WHERE game = ? AND func = ? AND status IN "
+                             "('near', 'size') ORDER BY status != 'near', diffs LIMIT ?", (ROOT.name, n, KEEP)).fetchall()
+            if rows:
+                out[n] = [[RANK[st], d if d is not None else 9999, p, f'missdb#{i}'] for st, d, p, i in rows]
+    except Exception as e:
+        print(f'missdb: {e}', file=sys.stderr)
+    return out
+
+
+def _code(f):
+    """(source, suffix) of an index entry: a file path or missdb#ID."""
+    if f.startswith('missdb#'):
+        from project import ROOT  # noqa: F401
+        c = sqlite3.connect(f'file:{MISSDB}?mode=ro', uri=True, timeout=30)
+        code = c.execute('SELECT code FROM misses WHERE id = ?', (int(f[7:]),)).fetchone()[0]
+        return code, '.cpp' if re.search(r'::|\bclass\b|\btemplate\s*<', code) else '.c'
+    return Path(f).read_text(encoding='utf-8-sig', errors='replace'), Path(f).suffix
+
+
+def load(names=()):
+    best = build(quiet=True) if not IDX.exists() else json.loads(IDX.read_text(encoding='utf-8'))['best']
+    for n, rows in _missdb(names).items():
+        best[n] = sorted(best.get(n, []) + rows, key=lambda x: (x[0], x[1]))[:KEEP]
+    return best
 
 
 def is_raw_draft(src):
@@ -79,23 +119,64 @@ def is_raw_draft(src):
     return bool(re.search(r'\bM2C_|\btemp_r\d|\bvar_r\d|/\* (?:compiler: )?m2c', src))
 
 
-def seed(out, names):
-    best = load(); out = Path(out); out.mkdir(parents=True, exist_ok=True); n_ok = 0
+def fix_profile(name, p):
+    """-profile only when the target calls __PROFILE_ENTRY in its prologue (HoM r55 list16: func_ov112_020e2370
+    seeded with `1.2/sp2p3 -profile`, the target has no profile call: on plain 2.0/sp1p5 it matched; a size-equal
+    miss on the wrong profile also ranks as a false "near"). Returns the corrected profile and a note."""
+    if not p:
+        return p, ''
+    try:
+        import auto_match as am
+        asm = am.function_asm(name) or ''
+    except Exception:
+        return p, ''
+    if not asm:
+        return p, ''
+    has = '__PROFILE_ENTRY' in '\n'.join(asm.splitlines()[:5])
+    # compiler family: 2.0 pushes r3 as padding to keep 8-byte stack alignment (`push {r3, r4, ..., lr}`), 1.2 never
+    # saves a caller-saved r3 (HoM r55 list26 CalcModelMatrix: every attempt was 1.2, MATCH on 2.0/sp1p5 -profile)
+    pushes = [l for l in asm.splitlines()[1:8] if re.match(r'\s*(push|stmdb sp!,)\s*\{', l) and '{r0, lr}' not in l]
+    if any(re.search(r'\{\s*r3\s*,', x) for x in pushes[:2]) and p.startswith('1.2/') and '-thumb' not in p.split():
+        rest = ' '.join(x for x in p.split()[1:] if x not in ('-proc', 'arm7tdmi'))
+        q, note = _profile_flag(f'2.0/sp1p5 {rest}'.strip(), has)
+        return q, f' (1.2 -> 2.0: target pushes r3 for alignment){note}'
+    return _profile_flag(p, has)
+
+
+def _profile_flag(p, has):
+    if '-profile' in p.split() and not has:
+        return ' '.join(x for x in p.split() if x != '-profile'), ' (-profile dropped: target has no __PROFILE_ENTRY)'
+    if '-profile' not in p.split() and has and '-thumb' not in p.split():
+        v, _, rest = p.partition(' ')
+        return f'{v} -profile {rest}'.strip(), ' (-profile added: target calls __PROFILE_ENTRY)'
+    return p, ''
+
+
+def seed(out, names, better=False):
+    best = load(names); out = Path(out); out.mkdir(parents=True, exist_ok=True); n_ok = 0
     for n in names:
         if n not in best:
             continue
         r, d, p, f = best[n][0]
         cur = [out / (n + e) for e in ('.c', '.cpp') if (out / (n + e)).exists()]
         if cur and not is_raw_draft(cur[0].read_text(encoding='utf-8', errors='replace')):
-            continue
+            # --better: the dir file came from build/hunt (mk*.py picks the best of the index), a missdb entry ranked
+            # above every build/hunt entry replaces it; the old file is kept as NAME.c.prev
+            if not (better and f.startswith('missdb#')):
+                continue
         for c in cur:
-            c.unlink()
-        src = Path(f).read_text(encoding='utf-8-sig', errors='replace')
-        if p and not src.lstrip().startswith('/* compiler:'):
+            c.replace(c.with_name(c.name + '.prev')) if better else c.unlink()
+        src, suf = _code(f)
+        p, note = fix_profile(n, p)
+        # the header must name the profile the diffs were MEASURED with (results.json), not the one the file was
+        # written with: fj often finds a better profile and leaves the old header (HoM r55 list3 func_ov123_020d1d80:
+        # header 2.0/sp1p5 = 21 diffs, results profile `-O4,p -lang c99 -ipa file -inline on,noauto` = 5, then MATCH)
+        if p:
+            src = re.sub(r'^\s*/\*\s*compiler:.*?\*/[ \t]*\n', '', src, count=1)
             src = f'/* compiler: {p} */\n' + src
-        (out / (n + Path(f).suffix)).write_text(src, encoding='utf-8', newline='\n')
+        (out / (n + suf)).write_text(src, encoding='utf-8', newline='\n')
         n_ok += 1
-        print(f'{n}: {["match", "near", "size", "compile"][r]} {d} {p}  <- {f}')
+        print(f'{n}: {["match", "near", "size", "compile"][r]} {d} {p}  <- {f}{note}')
     print(f'{n_ok} seeded in {out}')
 
 
@@ -105,11 +186,25 @@ if __name__ == '__main__':
         print(__doc__); sys.exit(1)
     if a[0] == 'build':
         build()
+    elif a[0] == 'profcheck':
+        for f in sorted(Path(a[1]).glob('*.c*')):
+            if f.suffix not in ('.c', '.cpp'):
+                continue
+            src = f.read_text(encoding='utf-8-sig', errors='replace')
+            m = re.match(r'\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n', src)
+            if not m:
+                continue
+            p, note = fix_profile(f.stem, m.group(1))
+            if note:
+                f.write_text(f'/* compiler: {p} */\n' + src[m.end():], encoding='utf-8', newline='\n')
+                print(f'{f.stem}: {m.group(1)} -> {p}{note}')
     elif a[0] == 'seed':
+        better = '--better' in a
+        a = [x for x in a if x != '--better']
         names = [m for x in a[2:] for m in (open(x[1:], encoding='utf-8').read().split() if x.startswith('@') else [x])]
-        seed(a[1], names)
+        seed(a[1], names, better)
     else:
-        best = load()
+        best = load(a)
         for n in a:
             print(n)
             for r, d, p, f in best.get(n, []):

@@ -12,7 +12,7 @@ Interceptor.attach(STMT, { onEnter(a) {
   const b = CUR.readPointer(); send({line: a[0].toInt32() & 0xffff, blk: b.add(0x1c).readS32(), n: b.add(0x28).readS16()}); } });
 """
 f = sys.argv[1]; dev = frida.get_local_device()
-args = [str(radump.MWCC)] + radump.FLAGS + ["-i", str(radump.ROOT / "projets/tom-and-jerry-tales/include"), "-c", Path(f).name, "-o", "radump_tmp.o"]
+args = [str(radump.MWCC)] + radump.flags_for(f) + ["-i", str(radump.INCLUDE), "-c", Path(f).name, "-o", "radump_tmp.o"]
 pid = dev.spawn(args, cwd=str(Path(f).resolve().parent)); s = dev.attach(pid); ev = []
 sc = s.create_script(JS); sc.on("message", lambda m, d: ev.append(m["payload"]) if m["type"] == "send" else print(m)); sc.load()
 done = []; s.on("detached", lambda *x: done.append(1)); dev.resume(pid)

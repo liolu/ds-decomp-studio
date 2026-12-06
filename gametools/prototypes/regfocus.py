@@ -102,12 +102,26 @@ def main():
     a = ap.parse_args()
     src = Path(a.file).read_text(encoding="utf-8", errors="replace")
     head = ""
+    m = re.match(r"\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n", src)
     if src.startswith("// profile:"):
         head, src = src.split("\n", 1)
         head += "\n"
         a.profile = a.profile or head.split(":", 1)[1].strip()
+    elif m:  # the studio's header (HoM r55 list20: regfocus only knew the old `// profile:` one)
+        head, src = src[:m.end()], src[m.end():]
+        a.profile = a.profile or m.group(1)
     targets = [l.strip() for l in src.split("\n")]
-    want = [targets[int(n) - 1 - (1 if head else 0)] for n in a.lines.split(",")]
+    nums = []
+    for part in a.lines.replace(" ", "").split(","):  # 56,47 or 11-17 (1-based lines of FILE.c, header included)
+        if not part:
+            continue
+        lo, _, hi = part.partition("-")
+        nums += range(int(lo), int(hi or lo) + 1)
+    off = 1 if head else 0
+    bad = [n for n in nums if not 0 <= n - 1 - off < len(targets)]
+    if bad:
+        raise SystemExit(f"--lines {bad}: FILE.c has {len(targets) + off} lines")
+    want = [targets[n - 1 - off] for n in nums if targets[n - 1 - off]]
     out = Path("build/hunt/regfocus") / a.name
     out.mkdir(parents=True, exist_ok=True)
     with Pool(a.j, initializer=_init, initargs=(a.name, a.profile)) as pool:

@@ -18,10 +18,15 @@ Current prototypes (details in each docstring and in `../TECHNIQUES.md`):
 
 | file | runs in protorun | what |
 |---|---|---|
-| arrayglobal.py | yes | `extern T data_X;` -> `extern s32 data_X[];` (HoM: 3 matches out of 51 near misses) |
+| arrayglobal.py | yes | `extern T data_X;` -> `extern s32 data_X[];`, `extern T X[]; X->f` and `extern const` variants, any global name (HoM: 3 matches out of 51 near misses; r55 variants recover SND_RecvCommandReply and mtx_RotateX) |
 | bitfield.py | yes | m2c shift pairs -> bitfield reads (dead end on HoM: code unchanged) |
-| besttry.py | no | index name -> best earlier attempt in build/hunt; `seed` an agent dir with it |
+| deprofile.py | yes | m2c's explicit `__PROFILE_ENTRY/EXIT` calls removed, `-profile` set (HoM r55: 8 of 31 raw drafts closer, e.g. onceLoopOnAna size gap 40 -> 4 bytes) |
+| ivtype.py | yes | loop counter declared u32/u16 with the test kept signed `(s32)v < N` (HoM SetObjBitMap 10 -> 0, recovered by the tool) |
+| earlyassign.py | yes | move `local = field/global;` earlier in its block (register order) |
+| splitsym.py | no (whole game) | functions whose epilogue dsd split off as its own unreferenced symbol: prints the symbols.txt fix (HoM: 4 cases, func_ov123_02070c78 MATCH once fixed) |
+| besttry.py | no | index name -> best earlier attempt in build/hunt + missdb.sqlite (per-name query); `seed` an agent dir with it; `profcheck DIR` fixes `-profile` in the headers against the target's prologue |
 | profextra.py | yes | judge the C on every compiler profile hunt knows + 1.2/sp2p3 and -O1/-O2/-O4,s variants |
+| stmtperm.py | no | every order of a block of lines (declarations in any scope, independent statements) (HoM SearchXZinCutModel 16 -> 4, then MATCH) |
 | declperm.py | yes | random orders of the local declarations (callee-saved register order) |
 | declclimb.py | no | hill climb on the declaration order (one line moved per step, parallel) |
 | declsubset.py | no | every order of a few named locals, the other declarations fixed |

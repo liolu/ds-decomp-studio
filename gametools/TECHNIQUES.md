@@ -47,10 +47,33 @@ Three levels:
   materialises an array symbol differently (register allocation, literal-pool order). HoM 2026-12-04: 51 near misses
   (<= 40 diffs) -> 3 MATCH (func_ov111_020e9a64 10, func_ov121_020f3c60 13, func_ov117_020e754c 28 diffs; relcheck
   SAME) + 1 closer, from an Opus find on func_ov120_020ee458 (26 -> 8)
+- **early-assign** `prototypes/earlyassign.py NAME FILE.c` (proto_run): moves each side-effect-free `local = field
+  or global;` to every earlier statement of its block (registers are coloured in the order values go live; the
+  declaration order alone never found these). HoM r55 2026-12-06: Opus matched ChgShisetuKido and
+  func_ov123_020caaac this way; the tool re-finds func_ov123_020caaac (7 -> 0) alone. Sweep over the 74 near
+  misses (<= 20 diffs) with a movable assignment: that 1 match + 3 closer (1-2 diffs), so it is a cheap protorun
+  step, not a big lever
+- **mwcc_ra paths** (2026-12-06): radump/schedtrace/blocktrace/optrace/pcdump/phasesnap/stmtcount/aliaslog looked for
+  mwccarm under prototypes/tools since the studio moved and included TnJ's headers: now `decomp ds/tools/mwccarm`
+  (env MWCCARM) and the include dir of the current game (DSD_PROJECT or cwd). Needs `pip install frida`
+- **unsigned-iv-signed-cmp** `prototypes/ivtype.py NAME FILE.c` (proto_run): a for-loop counter declared `u32` with the
+  test kept signed `(s32)row < 40`: counter and its strength-reduced partner swap registers, `blt` stays. HoM r55
+  list15 SetObjBitMap 9 -> 0 after declperm stalled; the tool finds it again from the s32 version (10 -> 0)
+- **profile-check** `besttry.py profcheck DIR` (and `seed`): `-profile` exactly when the target's prologue calls
+  __PROFILE_ENTRY. HoM r55: 33 r55 dir headers were wrong; func_ov112_020e2370 matched once its -profile was dropped
+- **deprofile** `prototypes/deprofile.py NAME FILE | --dir DIR...` (proto_run): m2c turns the -profile prologue into
+  `temp_r0 = __PROFILE_ENTRY(&X);` + `__PROFILE_EXIT();`; removed (temp_r0 = first param), -profile set, kept when
+  better (HoM r55: 8/31 closer)
+- **split-symbol** `prototypes/splitsym.py [VERSION]`: a symbol made only of epilogue instructions, unreferenced, right
+  after another function, is that function's tail cut off by dsd: the C emits it too, so the function can never
+  match. Prints `size += tail, delete tail`; fix symbols.txt, configure, verify. HoM 2026-12-06: 4 cases (0202e4b4,
+  ov112_020e2b3c, ov123_02070c78 MATCH at once, ov123_02076a00); OS_WaitIrq + func_0200c560 already matched as two
 - **besttry-index** `prototypes/besttry.py build | NAME... | seed DIR NAMES`: index name -> 5 best earlier attempts over
   every build/hunt/**/results.json (HoM: 469 files, 3823 functions, 3 min to build, 0.3 s per lookup); `seed` puts
   the best one in an agent dir in place of a raw m2c draft. Agents could not scan build/hunt in 2 min and rewrote
-  from m2c (func_ov120_020ee458 had a 26-diff file in r3535)
+  from m2c (func_ov120_020ee458 had a 26-diff file in r3535). Since 2026-12-06 it also merges missdb.sqlite (one
+  indexed query per name, `missdb#ID` entries; `seed --better` replaces a dir file when a missdb entry ranks first,
+  old file -> .prev): HoM r55 getPolForKage had a 6-diff missdb attempt while the agent ended at 26
 - **thumb-arm7tdmi** (auto_match.THUMB_EXTRA, used by workbench judge/info and fj): Thumb functions are also tried on
   `1.2/sp3 -proc arm7tdmi` (+ no-opt_strength_reduction) and `1.2/sp2p3 -proc arm7tdmi -flag
   no-opt_strength_reduction`: the `pop {r4-r7}; pop {r3}; bx r3` return of 1.2. HoM func_ov123_020ab624 (AES key
@@ -96,6 +119,39 @@ Three levels:
 - **proto:pragsweep** / **pragma-profile** `pragsweep.py` - every pragma name read out of mwccarm.exe (77 for 2.0/sp1p5) on/off x -O levels, keeps those that change the code, then pairs. A source `#pragma` of the original = a `-pragma` profile in compilers.txt (TnJ: `opt_propagation off` solved 6 functions, `opt_dead_assignments off`+`opt_propagation off` kept an empty loop, CTRDGi -O2+propagation off)
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
+Statement / expression shape (HoM r55, 2026-12-06)
+- **iv-offset-order** loop: only `add rX, iv, base` operand order wrong: write that ONE access as `s32 off = i * K;` at the loop top and `*(T *)((u8 *)(off + (s32)base) + offs)`, other accesses stay typed (KihonPalTrans, last diff)
+- **cpp-member-on-temp** ov004 Fx C++ family: member function/operator on the rvalue of a struct-returning call (`g(a).deg()`, `tbl[(f(a) >> 16) + 0x5A]` with `struct Fx { s32 v; Fx(){} s32 operator>>(s32) const; }`, `extern Fx tbl[]`): gives `add r1,sp,#0; ldr r1,[r1]` and stops the index add folding into the pool address (func_ov004_020b90c0)
+- **expr-temp-chain** mwcc 1.2 xor/or chain: accumulator is the 2nd `eor` operand; `t = x ^ y; u = t ^ b; r = u ^ a;` with a NEW temp each step puts it first (reusing one temp scrambles registers) (func_ov123_02087348); 2.0: nest right `(a<b) ^ ((b<0x4F) ^ (...))` fixes the schedule (func_ov123_02090a5c)
+- **split-reused-var** one pointer reused for two call results -> two locals, then permute declarations (1 order of 12 matched ReadOneString); **merge-var** the reverse: two short-lived values in one variable / a dead parameter reused as a later loop counter (020a1a28 21 -> 11, ov118_020e28cc 22 -> 15)
+- **index-reexpr** recompute a modulo index inline in each section instead of a shared sum (func_ov117_020e66f8 28 -> 9)
+- **loop-rewrite-from-asm** when m2c is hopeless: plain nested loops indexing `base[x + yy*W + dx]` directly, no row pointers, decl order from the asm (SetCarisumaMap 28 -> 0)
+- **byte-temps** 2-byte unaligned copy: two u8 temps then two byte stores keep the destination pointer in a register (a B2 struct copy folds it into the sp offset)
+- **o3p-1.2** 1.2 if-converted where the target branches, or `arr[i-1]` folded into the store offset: `1.2/sp3 -O3,p` (func_ov123_020bad8c 30 -> 4, func_ov123_02087348 MATCH); block-local `u8 prev = buf[i-1]` gives `sub`+`ldrb [r0,r7]`, a function-scope one `add`+`[r7,#-1]`
+- **loop-tail-return** target `b <loop>; pop; bx lr` (dead epilogue after an infinite loop): `for (;;) { ...; if (e > d) return 1; p += d - e; }` with the update LAST, no if/else, no continue; `if (e <= d) { p += ...; continue; } return 1;` if-converts and inlines the epilogue (func_ov123_02076a00, 31 -> MATCH after its split symbol was merged)
+- **struct-array-global** (arrayglobal.py variant `struct-array-global:X`): keep the struct type but declare the global as an unsized array of it, `extern T x[]; x->f` (SND_RecvCommandReply 4 -> MATCH where `extern s32 x[]` gave 17)
+- **idx-k-locals** `i2 = idx - 2; i1 = idx - 1;` at the loop-body top (reverse order) fixes 2.0 register order of index subexpressions (forShipHPbarMake 58 -> 47)
+- **split-loop-vars** a second loop gets its own pointer variables (`d2, s2`, declared d2 first) instead of reusing the first loop's (func_ov004_020bbe18 5 -> MATCH)
+- **global-u32-local** `sp = (u32)data_X;` then `(u8 *)(sp + j * K)`: changes which value gets which register; with a full declaration permutation (2.0 picks registers from the highest-numbered variable down) PutIconInit 9 -> MATCH. mwcc_ra tools take .cpp since 2026-12-06 (radump.flags_for)
+- **const-table** (arrayglobal.py variant `const-global:X`): `const` on a read-only extern table lets 2.0 schedule its loads past pointer stores (mtx_RotateX size miss -> MATCH, recovered by the tool)
+- **switch-cases-no-rangefold** `switch (a) { case 4: case 5: ... }` when the target has `cmp/cmpne` and `a==4 || a==5` folds to `sub/cmp/bhi` (CheckCanTargetting MATCH)
+- **profile-2.0-first** a function calling __PROFILE_ENTRY: always judge `2.0/sp1p5 -profile` too (CheckCanTargetting and mtx_RotateX matched on 2.0 after every earlier try used 1.2)
+- **double-plus-assign** soft-float double field: `*(double *)&e->pl += q;` (not `x = x + y`) gives the `add r5, e, #4` high-word base; the quotient in its own statement before (func_ov111_020e994c size miss -> MATCH)
+- **struct-copy-init** a byte array local copied from data 2 bytes per iteration in the asm: `T24 t = data_X;` struct copy (func_ov123_0209407c MATCH)
+- **reread-not-temp** read `*p` twice instead of through a temp to swap two registers (func_ov112_020e8e7c MATCH)
+- **family-check** conditional-compare chains (cmpeq/lsleq) or if-conversion in the target under a 1.2 profile line: the function is 2.0 (GetKazeSortieWaitFromShip 55 -> MATCH on 2.0). declperm (and declclimb/declrand/profdecl) split `T x = E;` locals into declaration + assignment since 2026-12-06
+- **thumb-1.2base** ov123 Thumb = `1.2/base -thumb` (`bx rN` jump table, `pop {r3}; bx r3`), `-flag no-opt_loop_invariants` keeps pool addresses/0 in the loop; in auto_match.THUMB_EXTRA since 2026-12-06 (func_ov123_020ac014, 020a90a8 MATCH)
+- **flag-pairs** 2.0 -profile functions: `-flag no-opt_common_subs` (reloads kept) and the pair `-flag no-opt_common_subs -flag no-opt_propagation` (a local kept alive): changeKiseki2short, WH_StateOutStartChildMP, GetType_cross MATCH; `prototypes/flagsweep.py --all-modules --pairs` sweeps them
+- **local-struct-escape** dead local arrays the target still stores: put them in one local struct and pass its fields (func_ov004_020ca768 105 -> 40)
+- **case-order** 1.2 lays out switch case bodies in source order: reorder the cases to the target's order (func_ov123_02095274 MATCH)
+- **index-cast-nofold** `p[(u32)(len - 1) + 6]`: the cast stops 1.2 folding the constants into the load offset (`subs; adds; ldrb [r0,#6]`) (func_ov123_020a74d8 MATCH)
+- **narrow-stack-param** a 5th+ parameter typed u8/s8/u16 makes 2.0 load and store it back to its own slot (`ldr/str [sp,#80]` in the target)
+- **family-by-push** `besttry.py profcheck/seed`: a target whose first push saves r3 (alignment padding) is 2.0, a 1.2 header becomes 2.0/sp1p5 (CalcModelMatrix: every attempt 1.2, MATCH on 2.0 -profile)
+- **cast-breaks-cse** a stride multiply the target recomputes after a loop: `(u32)idx * 0xd0` on the second use breaks the common-subexpression merge (EndMessageScreenForDS MATCH); `&arr[idx]` with a stride struct (`extern Obj arr[]`, stride 0x110) instead of `idx += idx << 4; base + idx` keeps the parameter's register (setHataPat3D MATCH)
+- **O2p-noprop** loops not rotated (`b` to the test at the head) + a constant pointer held from entry: `2.0/sp1p5 -O2,p -flag no-opt_propagation` (CTRDGi_InitModuleInfo 84 -> 3)
+- **scope-sink + stmt-perm** move locals set late into the innermost block that uses them, then permute them (`prototypes/stmtperm.py NAME FILE PROFILE START END`): 2.0 spill slots and registers follow (SearchXZinCutModel 20 -> MATCH)
+- **io-local-pointer** target `mov #0x5000000` + `strh [rX,#34]`: a function-top `u16 *pal = (u16 *)0x5000000; pal[0x11]`; constant casts fold into a pool word
+- **resweep-after-rewrite** re-run the fj flag sweep after any structural rewrite: -flag no-opt_rebuildconditionals found the last 6 diffs of func_ov117_020ec514 on the new shape only
 Compiler flags
 - **cpp-vcall** target `mov r0,rX; ldr r1,[r0]; ldr r1,[r1,#K]; blx r1` where C gives `ldr r1,[rX]`: real C++ virtual call (`struct VA { virtual void f0(); ... }; ((VA *)p)->fN();`, `extern "C"` on the function and callees: judge then builds f.cpp with -lang=c++). Solved the HoM/Sims 2 vcall order family (Sims 2, func_02045e10)
 - **embedded-object** target `add r0,#0x3bc; add r0,#0x2400; ldr r2,[r0]; ldr r2,[r2,#K]; blx r2` with the object INSIDE a global: `((VA *)(data + 0x3bc + 0x2400))->fN(...)` in C++ (`extern u8 *data`), no deref. A `*(void **)(data + 0x27bc)` folds to `add #0x2000; ldr [r0,#0x7bc]`. Solved the HoM ov123 family, unsolved since r15 (func_ov123_020d45ac)

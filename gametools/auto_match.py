@@ -405,7 +405,11 @@ def code_style(addr: int, size: int) -> str:
 # 2026-12-04). no-opt_strength_reduction keeps the target's per-iteration multiplies (exact size there).
 THUMB_EXTRA = [("1.2/sp3", "-proc arm7tdmi"), ("1.2/sp3", "-proc arm7tdmi -flag no-opt_strength_reduction"),
                ("1.2/sp2p3", "-proc arm7tdmi -flag no-opt_strength_reduction"),
-               ("2.0/sp1p5", "-flag no-opt_strength_reduction")]
+               ("2.0/sp1p5", "-flag no-opt_strength_reduction"),
+               # HoM r55 list22: ov123 Thumb = 1.2/base, the only one with the `bx rN` jump table (+8, entries +1)
+               # and the interworking `pop {r3}; bx r3` (sp2p3/sp3 give `add pc, r0`): func_ov123_020ac014 MATCH,
+               # func_ov123_020a90a8 MATCH with no-opt_loop_invariants (pool addresses and 0 not hoisted out of loops)
+               ("1.2/base", ""), ("1.2/base", "-flag no-opt_loop_invariants")]
 
 
 def thumb_profiles() -> list[str]:

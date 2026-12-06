@@ -17,8 +17,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hunt  # noqa: E402
 
-DECL = re.compile(r'^extern\s+(?:const\s+)?([A-Za-z_][\w ]*?\**)\s+(data_\w+)\s*;[^\n]*$', re.M)
-SCALAR_OK = re.compile(r'^(?:M2C_UNK|[us](?:8|16|32)|int|long|short|char|void \*|\w+_t|[A-Z]\w*)$')
+# any global, not only data_*: SDK-named objects (OSi_*, mbi_*, ...) too (HoM r55 list13: func_0201eb28 got 0 variants)
+DECL = re.compile(r'^extern\s+(?:const\s+)?((?:struct\s+)?[A-Za-z_][\w ]*?\**)\s+([A-Za-z_]\w*)\s*;[^\n]*$', re.M)
+SCALAR_OK = re.compile(r'^(?:M2C_UNK|[us](?:8|16|32)|int|long|short|char|void \*|\w+_t|[A-Z]\w*|struct \w+)$')
 
 
 def variants(src, name):
@@ -44,8 +45,28 @@ def variants(src, name):
         tail = re.sub(rf'\b{g}\b(?!\s*\[)', f'(*({ty} *) {g})', tail)
         return head + decl + tail
 
+    def conv_struct(s, ty, g):
+        # keep the struct type, declare an unsized array of it: `extern T g[];`, `g.f` -> `g->f`, `&g` -> `g`
+        # (HoM r55 list18 SND_RecvCommandReply: MATCH this way, the s32-array form gave 17 diffs)
+        decl = f'extern {ty} {g}[];'
+        s = re.sub(rf'^extern\s+(?:const\s+)?[A-Za-z_][\w ]*?\**\s+{g}\s*;[^\n]*$', decl, s, count=1, flags=re.M)
+        head, _, tail = s.partition(decl)
+        tail = re.sub(rf'\b{g}\s*\.', f'{g}->', tail)
+        tail = re.sub(rf'&\s*{g}\b(?!\s*\[)', g, tail)
+        return head + decl + tail
+
     for _, ty, g in cands:
         out.append((f'array-global:{g}', conv(src, ty, g)))
+        if ty not in ('M2C_UNK', 'void') and not re.match(r'^(?:[us](?:8|16|32)|int|long|short|char)$', ty):
+            out.append((f'struct-array-global:{g}', conv_struct(src, ty, g)))
+    # const-table: `const` on an extern the body only reads lets 2.0 move its loads past pointer stores
+    # (HoM r55 list20 mtx_RotateX: `extern const s16 data_02030644[]` -> MATCH). A write to it fails to compile,
+    # which only scores worse.
+    for m in re.finditer(r'^extern\s+(?!const\b)([^;()\n]*?)\b([A-Za-z_]\w*)\s*(\[[^\]]*\])?\s*;[^\n]*$', src, re.M):
+        g = m.group(2)
+        if not re.search(rf'\b{g}\b', body):
+            continue
+        out.append((f'const-global:{g}', src[:m.start()] + 'extern const ' + src[m.start() + 7:]))
     if len(cands) > 1:
         s = src
         for _, ty, g in cands: s = conv(s, ty, g)
@@ -74,6 +95,8 @@ def proto_run(ctx):
 
 if __name__ == '__main__':
     a = sys.argv[1:]
+    if len(a) < 2:
+        print(__doc__); sys.exit(1)
     prof = a[a.index('-p') + 1] if '-p' in a else None
     name, f = a[0], a[1]
     src = open(f, encoding='utf-8-sig', errors='replace').read()

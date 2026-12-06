@@ -27,7 +27,7 @@ Interceptor.attach(DRIVER, { onEnter(args) {
 def main():
     f, func = sys.argv[1], sys.argv[2]
     dev = frida.get_local_device()
-    args = [str(radump.MWCC)] + radump.FLAGS + ["-i", str(radump.ROOT / "projets/tom-and-jerry-tales/include"), "-c", Path(f).name, "-o", "radump_tmp.o"]
+    args = [str(radump.MWCC)] + radump.flags_for(f) + ["-i", str(radump.INCLUDE), "-c", Path(f).name, "-o", "radump_tmp.o"]
     pid = dev.spawn(args, cwd=str(Path(f).resolve().parent)); s = dev.attach(pid); ev = []
     sc = s.create_script(JS); sc.on("message", lambda m, d: ev.append(m["payload"]) if m["type"] == "send" else print(m)); sc.load()
     done = []; s.on("detached", lambda *a: done.append(1)); dev.resume(pid)

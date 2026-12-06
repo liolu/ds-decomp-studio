@@ -11,10 +11,22 @@ import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 import frida
 
-ROOT = Path(__file__).resolve().parent.parent
-MWCC = ROOT / "tools/mwccarm/2.0/sp1p5/mwccarm.exe"
+# decomp ds/ (mwcc_ra -> prototypes -> gametools -> studio -> decomp ds); the compilers live in decomp ds/tools/mwccarm.
+# Fixed 2026-12-06: ROOT was the prototypes dir since the studio moved, so every script failed to find mwccarm.
+ROOT = Path(__file__).resolve().parents[4]
+MWCC = Path(os.environ.get("MWCCARM", ROOT / "tools" / "mwccarm")) / "2.0/sp1p5/mwccarm.exe"
+# include dir of the game the script runs from (DSD_PROJECT, else the current folder)
+INCLUDE = Path(os.environ.get("DSD_PROJECT", os.getcwd())) / "include"
 FLAGS = ("-O4,p -enum int -char signed -str noreuse -proc arm946e -gccext,on -fp soft -inline noauto "
          "-Cpp_exceptions off -RTTI off -interworking -w off -sym on -gccinc -nolink -msgstyle gcc -lang=c").split()
+
+
+def flags_for(path):
+    """FLAGS with the language of the file: .cpp/.cp/.cc -> -lang=c++ (HoM r55 list14: every tool here failed on
+    the C++ Fx files of ov004)."""
+    if str(path).lower().endswith(('.cpp', '.cp', '.cc', '.cxx')):
+        return [x if x != '-lang=c' else '-lang=c++' for x in FLAGS]
+    return list(FLAGS)
 
 JS = r"""
 const SELECT = ptr('0x00513930');
@@ -65,7 +77,7 @@ Interceptor.attach(SELECT, { onLeave(ret) {
 
 
 def run(cfile, extra, include, force=None, out="radump_tmp.o"):
-    args = [str(MWCC)] + FLAGS + ["-i", include] + extra + ["-c", Path(cfile).name, "-o", out]
+    args = [str(MWCC)] + flags_for(cfile) + ["-i", include] + extra + ["-c", Path(cfile).name, "-o", out]
     dev = frida.get_local_device()
     pid = dev.spawn(args, cwd=str(Path(cfile).resolve().parent))
     sess = dev.attach(pid)
@@ -137,7 +149,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("file"); ap.add_argument("--func"); ap.add_argument("--json")
     ap.add_argument("--map", action="store_true", help="annotate the listing of --func with virtual registers")
-    ap.add_argument("--include", default=str(ROOT / "projets/tom-and-jerry-tales/include"))
+    ap.add_argument("--include", default=str(INCLUDE))
     a, extra = ap.parse_known_args()
     extra = [x for x in extra if x != "--"]
     if a.map:
