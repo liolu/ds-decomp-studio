@@ -116,6 +116,12 @@ Three levels:
   look like NAME (mnemonic similarity, size 0.6x-1.6x, name bonus) with their source and profile. The known r56
   siblings rank first (02088aa8 <- 02088a1c, 020e685c <- 020e6590, mtx_RotateZ <- mtx_RotateY); about 10 r56
   matches came from a sibling's shape AND profile (a 2.0-labelled near miss matched on its sibling's 1.2/sp3)
+- **narrow-param** `prototypes/paramtype.py NAME FILE [-p P]` (proto_run): every other integer type on each integer
+  parameter (HoM r56 list16 PutStringByObj: `cmp r2,#0` vs the target's `movs r2,r2`, a2 `u16` = MATCH; the tool
+  finds it again). **typed-struct before declperm** (same list, SearchXYforObjSub): typed struct fields instead of
+  `*(T *)(o + N)` changed a spill decision, then declperm found the order: 14 -> MATCH
+- **caller-signature** (HoM r56 list15 func_ov111_020e9c50 21 -> 3): parameter types read from the callers (doubles),
+  and `volatile` stored arrays when each stack argument is loaded right before its store
 - **memcpy-small** (by hand, HoM r56 lists 11 and 14, 3 MATCH): a 2-8 byte struct or byte-by-byte copy into a stack
   local = `__memcpy(&local, src, N)` (mwcc built-in, `unsigned long` length: do not redeclare it). Fixes the strb
   order and frees a register (func_ov123_02090008 11 -> 0, func_ov123_020a1a28 11 -> 0, func_ov123_02088aa8)
