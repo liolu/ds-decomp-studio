@@ -111,8 +111,10 @@ def cmd_history(a):
         print('--- prototype outputs:', proto, sorted(p.name for p in proto.glob('*.c')))
     print('--- missdb (best misses)')
     try:
-        import missdb
-        c = missdb.db()
+        import missdb, sqlite3
+        # read-only, short timeout: missdb.db() runs the schema script, which waits up to 60 s for the write lock
+        # while judges record misses (HoM r56: agents saw `history` hang past 2 minutes)
+        c = sqlite3.connect(f'file:{missdb.DB}?mode=ro', uri=True, timeout=5)
         rows = c.execute('SELECT status, diffs, total, profile, source FROM misses WHERE func = ? AND game = ? '
                          "ORDER BY status != 'near', diffs LIMIT 6", (name, ROOT.name)).fetchall()
         n = c.execute('SELECT COUNT(*) FROM misses WHERE func = ? AND game = ?', (name, ROOT.name)).fetchone()[0]

@@ -80,6 +80,21 @@ Three levels:
   one argument load (often from the pointer a call just returned in r0) above the others; reading the call's
   field arguments as `((volatile T *)p)->f` / `M2C_FIELD(b, volatile T *, o)` keeps source order (HoM r56 list3
   func_ov123_020a2118 MATCH). Tries all of a call's arguments, then each alone; kept when better
+- **param-local-noprop** `prototypes/paramlocal.py NAME FILE [--limit N]` (proto_run): a parameter tested right
+  after a store lands in the wrong register: `hp = (T *)(E); fl = flag; *hp |= v; if (fl != 0)` AND
+  `-flag no-opt_propagation` (without the flag the copy is propagated away). Tries each read-only parameter at the
+  6 statements before its first use, with the store split when there is one, on both profiles (HoM r56 list4
+  SetUpUnitSymbol / SetUpUnitSymbolInShip MATCH; the tool finds the first again)
+- **merge-offset-late** (by hand, HoM r56 GetCarisumaMap): a pointer chosen by if/else then indexed: set only the
+  bases and the offset in the branches, build `(q + off)[x]` in the expression after the merge (2.0 then gives the
+  sum its base's register)
+- **sibmatch** (by hand, HoM r56 mtx_RotateY): a matched sibling in src/auto (mtx_RotateX) gives shape AND profile
+- **store-both-branches** (by hand, HoM r56 SetBright3DScreen): `if (c) p->f = A; else p->f = B;` instead of one store
+  after the if: still one strb, other register allocation of the tail
+- **cpp-ctor-temp-args / cpp-inline-member-this / hidden-args** (by hand, HoM r56 list5, ov004 C++): stack words stored
+  before a call are `Fx(...)` constructor temporaries of a by-value class argument; `ldm rB, {r0, r1}` with rB in its
+  own list = two field loads through an inline member's `this`; a value tested in r1 instead of r0 = the next callee
+  takes a hidden argument in r0 (check its matched source)
 - **m2c-multhi** `prototypes/multhi.py NAME FILE | --dir DIR...` (proto_run): m2c's MULTU_HI / MULT_HI are defined
   nowhere (mwcc compiles an unknown call). Rewritten as `x / K` (unsigned and signed magic division, K checked
   numerically), `(s32) (((s64) a * b) >> N)` (fixed-point product) or the 64-bit product. Judged: 18 of 109 HoM
