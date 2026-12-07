@@ -48,19 +48,55 @@ def split_decls(lines, name):
     return i0, j, decl
 
 
+def init_decls(lines, name):
+    """the leading declaration lines as written, initialisers kept on their line (`s32 cnt = 0xa0;`): the order of
+    the initialisers sets the register order too, which split_decls (inits moved below, in source order) cannot reach
+    (HoM r56 list13 SituationbarMake: `s32 cnt = 0xa0;` moved after `s32 fill;` = MATCH, declperm 0/50)"""
+    try:
+        i0 = next(i for i, l in enumerate(lines) if re.match(r'^\w[^;]*\b' + re.escape(name) + r'\(', l))
+    except StopIteration:
+        return None
+    while i0 < len(lines) and not lines[i0].rstrip().endswith('{'):
+        i0 += 1
+    i0 += 1
+    D = re.compile(r'^\s+(?:const\s+|unsigned\s+|signed\s+|struct\s+|volatile\s+)*[A-Za-z_]\w*[\s\*]+\w+(\[\w*\])?\s*(=\s*[^;{]+)?;\s*$')
+    j = i0
+    while j < len(lines) and D.match(lines[j]) and not re.match(r'^\s+(return|goto)\b', lines[j]):
+        j += 1
+    decl = lines[i0:j]
+    if len(decl) < 2 or not any('=' in l for l in decl):
+        return None
+    return i0, j, decl
+
+
 def variants(src, name, n, seed=1):
     lines = src.split('\n')
+    orig = lines[:]
     try: i0, i1, decl = split_decls(lines, name)
     except StopIteration: return []
-    if len(decl) < 2: return []
     rnd = random.Random(seed)
     seen, out = set(), []
-    for _ in range(n * 3):
-        order = decl[:]; rnd.shuffle(order)
-        t = tuple(order)
-        if t in seen or order == decl: continue
-        seen.add(t); out.append('\n'.join(lines[:i0] + order + lines[i1:]))
-        if len(out) >= n: break
+    groups = []
+    if len(decl) >= 2: groups.append((lines, i0, i1, decl))
+    raw = init_decls(orig, name)
+    if raw: groups.append((orig, raw[0], raw[1], raw[2]))
+    for g, (ls, a, b, d) in enumerate(groups):
+        want = n if len(groups) == 1 else (n // 2 if g == 0 else n - len(out))
+        got = 0
+        if g == len(groups) - 1 and raw:  # with initialisers: every single-line move first (the usual fix), then random
+            for x in range(len(d)):
+                for y in range(len(d)):
+                    order = d[:]; order.insert(y, order.pop(x))
+                    t = (g, tuple(order))
+                    if t in seen or order == d or got >= want: continue
+                    seen.add(t); out.append('\n'.join(ls[:a] + order + ls[b:])); got += 1
+        for _ in range(want * 3):
+            if got >= want: break
+            order = d[:]; rnd.shuffle(order)
+            t = (g, tuple(order))
+            if t in seen or order == d: continue
+            seen.add(t); out.append('\n'.join(ls[:a] + order + ls[b:])); got += 1
+            if got >= want: break
     return out
 
 

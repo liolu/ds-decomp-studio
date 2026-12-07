@@ -103,6 +103,26 @@ Three levels:
   registers rotated: repeat the full `g->arr[i].f` path in the early tests, take `e = &g->arr[i]` only after them
 - **hidden-args** again (HoM r56 list8 func_ov123_020d1e18): a `bl` with no `mov r0` before it while r0 still holds an
   incoming argument = that callee takes it (`u32 f(O *)`, call `f(o)`): the selector moved to r1, MATCH
+- **block-scope declperm** (by hand, HoM r56 list9 func_ov004_020beb74): an r0/r3 swap in a loop that outer-scope
+  orders cannot reach: move the loop counter into the inner block with the other block locals, mark that region
+  `/* DECL-BEGIN */ ... /* DECL-END */`, declperm it (50 orders: MATCH)
+- **offset-locals** (by hand, HoM r56 list9 SetDamageAfterEffectWithAttackID): two shared offsets swapping ip/lr: name
+  each right after the early returns (`uo = unit * 0x110; ao = idx * 0x14;`) and index through byte pointers
+- **cpp-eh-trycatch** (HoM r56 list9 func_0202f538): an fp frame with `str sp, [fp, #N]` followed by an unreferenced
+  fragment calling `__end__catch` = `try { } catch (...) { }` on `2.0/sp1p5 -Cpp_exceptions on`; needs
+  `workbench.py merge NAME 1` (the fragment) and the .exceptix entry: submit is refused until the exception table
+  data is handled (same blocker as func_0202f3f8)
+- **memcpy-small** (by hand, HoM r56 lists 11 and 14, 3 MATCH): a 2-8 byte struct or byte-by-byte copy into a stack
+  local = `__memcpy(&local, src, N)` (mwcc built-in, `unsigned long` length: do not redeclare it). Fixes the strb
+  order and frees a register (func_ov123_02090008 11 -> 0, func_ov123_020a1a28 11 -> 0, func_ov123_02088aa8)
+- **name-hidden-temp** (by hand, HoM r56 list14, 2 MATCH): the misplaced register is a compiler temporary (strength-
+  reduced offset, hoisted loop-invariant base): declperm cannot reach it until it is a named local: `off += 2` in the
+  for header + `(T *)((u8 *)s + off)`, or `c = (s8 *)&g + (x << 6)` before the loop; then declperm
+- **loop-var-reuse / var-split** (by hand, HoM r56 lists 12 and 14, 3 MATCH): which existing local each loop uses as
+  counter / offset / pointer, fresh or shared, and the order of their zero-inits, changes the colouring where
+  declaration order does not; enumerate the combinations (~100) and judge each
+- **hidden-return** (HoM r56 list12 func_ov123_0207c64c): `void` -> `s32` with `return 0;` when the trailing zero
+  constant sits in the wrong register
 - **m2c-multhi** `prototypes/multhi.py NAME FILE | --dir DIR...` (proto_run): m2c's MULTU_HI / MULT_HI are defined
   nowhere (mwcc compiles an unknown call). Rewritten as `x / K` (unsigned and signed magic division, K checked
   numerically), `(s32) (((s64) a * b) >> N)` (fixed-point product) or the 64-bit product. Judged: 18 of 109 HoM
