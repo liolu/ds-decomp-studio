@@ -76,6 +76,10 @@ Three levels:
   picks the loop's branch: `while (--k != 0)` gave `bhi` (u32 k) / `bgt` (s32 k), the target's `bne` came from
   `while ((s32)--k != 0);` (HoM r56 list1 func_ov123_020ab624 MATCH). Tries every cast/form, m2c's
   `k -= 1; } while (k != 0);` too, kept when better
+- **volatile-arg-order** `prototypes/volarg.py NAME FILE | --dir DIR...` (proto_run): under 1.2 the scheduler hoists
+  one argument load (often from the pointer a call just returned in r0) above the others; reading the call's
+  field arguments as `((volatile T *)p)->f` / `M2C_FIELD(b, volatile T *, o)` keeps source order (HoM r56 list3
+  func_ov123_020a2118 MATCH). Tries all of a call's arguments, then each alone; kept when better
 - **m2c-multhi** `prototypes/multhi.py NAME FILE | --dir DIR...` (proto_run): m2c's MULTU_HI / MULT_HI are defined
   nowhere (mwcc compiles an unknown call). Rewritten as `x / K` (unsigned and signed magic division, K checked
   numerically), `(s32) (((s64) a * b) >> N)` (fixed-point product) or the 64-bit product. Judged: 18 of 109 HoM
