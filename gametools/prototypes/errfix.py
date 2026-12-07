@@ -16,6 +16,8 @@ Every rule is one family of blockmap.py (Spyro 2026-11-16: ~750 of 1900 unmatche
   call-nonfunc    `X(...)` / `*(E)(...)` on an integer -> call through a function pointer cast
   void-operand    arithmetic on a `void *` / pointer operands -> casts to s32 / (s8 *)
   label-decl      m2c jump-table labels `.L_xxx` -> `L_xxx` (extern s32)
+  other           `case K:` outside its switch (m2c "irregular" switch, or an empty `switch (x);`) -> goto label
+                  `swN_K:` + `case K: goto swN_K;` in the switch
 
 Writes OUT/NAME.c and OUT/results.json (fj.py / submit-many format) + OUT/errfix.json (steps per rule).
 """
@@ -225,7 +227,46 @@ def rule_redefined(lines, li, msg, name):
         yield lines[:k] + lines[k + 1:]
 
 
-RULES = {"redefined": rule_redefined, "undeclared": rule_undeclared, "ptr-expected": rule_ptr_expected, "implicit-conv": rule_implicit_conv,
+def rule_orphan_case(lines, li, msg, name):
+    """`illegal use of keyword` on `case K:` / `default:`: m2c's "irregular" switches (a jump table whose arms jump into
+    the middle of nested ifs) leave case labels outside the switch block. Each orphan label of that run becomes a goto
+    label `swN_K:` and the switch gets `case K: goto swN_K;` (HoM r55 2026-12-07: 7 of the 18 drafts errfix gave up
+    on). The switch is the one whose comment says `switch N` (the orphan's own comment), else the nearest one above."""
+    if "keyword" not in msg or not re.match(r"^\s*(case\b|default\s*:)", lines[li]):
+        return
+    tag = re.search(r"/\*\s*switch (\d+)", lines[li])
+    sw = None
+    for k in range(li - 1, -1, -1):
+        code = lines[k].split("/*")[0].rstrip()
+        if re.search(r"\bswitch\s*\(", code) and (code.endswith("{") or code.endswith(");")):
+            if tag is None or re.search(rf"/\*\s*switch {tag.group(1)}\b", lines[k]):
+                sw = k; break
+    if sw is None:
+        return
+    n = tag.group(1) if tag else str(sw)
+    out, jumps, k = lines[:], [], li
+    has_default = any(re.match(r"^\s*default\s*:", l) for l in lines[sw + 1:li])
+    while k < len(out) and re.match(r"^\s*(case\b|default\s*:)", out[k]):
+        m = re.match(r"^(\s*)case\s+(.+?)\s*:(?!:)(.*)$", out[k])
+        if m:
+            lab = f"sw{n}_" + re.sub(r"\W", "_", m.group(2))
+            jumps.append(f"case {m.group(2)}: goto {lab};")
+        else:
+            m = re.match(r"^(\s*)default\s*:(.*)$", out[k])
+            lab = f"sw{n}_default"
+            if not has_default:
+                jumps.append(f"default: goto {lab};")
+        out[k] = f"{m.group(1)}{lab}:;{m.groups()[-1]}"
+        k += 1
+    ind = re.match(r"^\s*", out[sw]).group(0)
+    head, close = [out[sw]], []
+    if out[sw].split("/*")[0].rstrip().endswith(");"):  # `switch (x);`: every arm is orphaned, the body is empty
+        code, _, cmt = out[sw].partition("/*")
+        head, close = [code.rstrip()[:-1] + " {" + (" /*" + cmt if cmt else "")], [ind + "}"]
+    yield out[:sw] + head + [ind + "    " + j for j in jumps] + close + out[sw + 1:]
+
+
+RULES = {"other": rule_orphan_case, "redefined": rule_redefined, "undeclared": rule_undeclared, "ptr-expected": rule_ptr_expected, "implicit-conv": rule_implicit_conv,
          "call-proto": rule_call_proto, "call-nonfunc": rule_call_nonfunc, "void-operand": rule_void_operand,
          "label-decl": rule_label_decl}
 

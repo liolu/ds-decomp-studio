@@ -67,6 +67,9 @@ Three levels:
 - **m2c-stride** `prototypes/m2cstride.py NAME FILE | --dir DIR...` (proto_run): m2c writes byte offsets as `&data_X + E` on
   `extern M2C_UNK data_X` (s32): C scales E by 4 (`[rY, r4, lsl #2]` vs the target's `[rY, r4]`). Rewritten
   `(s8 *)&data_X + E`, kept when better (HoM r55: 7/31 raw drafts closer; found by hand in lists 17 and 28)
+- **orphan-case** `prototypes/errfix.py` rule `other`: m2c's "irregular" switches leave `case K:` labels outside the
+  switch block (or emit an empty `switch (x);`): "illegal use of keyword". Each orphan becomes a goto label `swN_K:;`
+  and the switch gets `case K: goto swN_K;` (HoM r56 2026-12-07: 7/7 such drafts compile, before 0)
 - **split-symbol** `prototypes/splitsym.py [VERSION]`: a symbol made only of epilogue instructions, unreferenced, right
   after another function, is that function's tail cut off by dsd: the C emits it too, so the function can never
   match. Prints `size += tail, delete tail`; fix symbols.txt, configure, verify. HoM 2026-12-06: 4 cases (0202e4b4,
