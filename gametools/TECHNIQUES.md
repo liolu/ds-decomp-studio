@@ -128,7 +128,7 @@ Three levels:
 - **name-hidden-temp** (by hand, HoM r56 list14, 2 MATCH): the misplaced register is a compiler temporary (strength-
   reduced offset, hoisted loop-invariant base): declperm cannot reach it until it is a named local: `off += 2` in the
   for header + `(T *)((u8 *)s + off)`, or `c = (s8 *)&g + (x << 6)` before the loop; then declperm
-- **loop-var-reuse / var-split** (by hand, HoM r56 lists 12 and 14, 3 MATCH): which existing local each loop uses as
+- **loop-var-reuse / var-split** `prototypes/loopvars.py NAME FILE [--limit 300] [-j 6]` (proto_run) (HoM r56 lists 12-19, ~6 MATCH by hand; the tool finds func_ov117_020e30d8 again, 43 -> 0): which existing local each loop uses as
   counter / offset / pointer, fresh or shared, and the order of their zero-inits, changes the colouring where
   declaration order does not; enumerate the combinations (~100) and judge each
 - **hidden-return** (HoM r56 list12 func_ov123_0207c64c): `void` -> `s32` with `return 0;` when the trailing zero
