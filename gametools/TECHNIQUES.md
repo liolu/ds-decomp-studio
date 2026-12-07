@@ -69,7 +69,13 @@ Three levels:
   `(s8 *)&data_X + E`, kept when better (HoM r55: 7/31 raw drafts closer; found by hand in lists 17 and 28)
 - **orphan-case** `prototypes/errfix.py` rule `other`: m2c's "irregular" switches leave `case K:` labels outside the
   switch block (or emit an empty `switch (x);`): "illegal use of keyword". Each orphan becomes a goto label `swN_K:;`
-  and the switch gets `case K: goto swN_K;` (HoM r56 2026-12-07: 7/7 such drafts compile, before 0)
+  and the switch gets `case K: goto swN_K;` (HoM r56 2026-12-07: 7/7 such drafts compile, before 0). Same day:
+  `not an lvalue` `(s16) x = E;` -> `x = (s16) (E);`, read-modify-write lines get every `*(` cast at once, and the
+  call-argument cast no longer casts the type name of `(u16) x` (5 + 2 more drafts compile)
+- **m2c-multhi** `prototypes/multhi.py NAME FILE | --dir DIR...` (proto_run): m2c's MULTU_HI / MULT_HI are defined
+  nowhere (mwcc compiles an unknown call). Rewritten as `x / K` (unsigned and signed magic division, K checked
+  numerically), `(s32) (((s64) a * b) >> N)` (fixed-point product) or the 64-bit product. Judged: 18 of 109 HoM
+  drafts closer (32083 -> 81), 8 worse, so never unconditional
 - **split-symbol** `prototypes/splitsym.py [VERSION]`: a symbol made only of epilogue instructions, unreferenced, right
   after another function, is that function's tail cut off by dsd: the C emits it too, so the function can never
   match. Prints `size += tail, delete tail`; fix symbols.txt, configure, verify. HoM 2026-12-06: 4 cases (0202e4b4,

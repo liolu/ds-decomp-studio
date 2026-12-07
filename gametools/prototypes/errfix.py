@@ -17,7 +17,7 @@ Every rule is one family of blockmap.py (Spyro 2026-11-16: ~750 of 1900 unmatche
   void-operand    arithmetic on a `void *` / pointer operands -> casts to s32 / (s8 *)
   label-decl      m2c jump-table labels `.L_xxx` -> `L_xxx` (extern s32)
   other           `case K:` outside its switch (m2c "irregular" switch, or an empty `switch (x);`) -> goto label
-                  `swN_K:` + `case K: goto swN_K;` in the switch
+                  `swN_K:` + `case K: goto swN_K;` in the switch; `not an lvalue` `(s16) x = E;` -> `x = (s16) (E);`
 
 Writes OUT/NAME.c and OUT/results.json (fj.py / submit-many format) + OUT/errfix.json (steps per rule).
 """
@@ -115,6 +115,14 @@ def rule_ptr_expected(lines, li, msg, name):
                 new = line[:m.start()] + f"**({t})(" + line[m.start() + 3:]
             yield lines[:li] + [new] + lines[li + 1:]
     for t in cast_kind(line):
+        # every `*(` not already cast: m2c's read-modify-write `*(p + i) = *(p + i) & ~0xF;` has two, and casting
+        # only the first leaves the error on the same line, so the candidate was refused (HoM r56: 3 drafts)
+        hits = [m for m in re.finditer(r"\*\(", line) if not re.match(r"(?:[A-Za-z_]\w*\s*)*\*+\)", line[m.end():])]
+        if len(hits) > 1:
+            new = line
+            for m in reversed(hits):
+                new = new[:m.start()] + f"*({t})(" + new[m.end():]
+            yield lines[:li] + [new] + lines[li + 1:]
         # first `*(` not already cast
         for m in re.finditer(r"\*\(", line):
             if re.match(r"(?:[A-Za-z_]\w*\s*)*\*+\)", line[m.end():]):
@@ -156,6 +164,9 @@ def rule_implicit_conv(lines, li, msg, name):
         yield lines[:li] + [f"{r.group(1)}return ({to}) ({r.group(2)});"] + lines[li + 1:]
     # an argument of a call: cast every bare identifier / address-of argument in turn
     for m in re.finditer(r"(?<=[(,])\s*(&?[A-Za-z_]\w*)\s*(?=[,)])", line):
+        # not the type of a cast `(u16) x` (HoM r56: `((unsigned short) u16) *(p)` = syntax error, 2 drafts stuck)
+        if re.fullmatch(TYPES, m.group(1)) or m.group(1) in ("BOOL", "bool"):
+            continue
         yield lines[:li] + [line[:m.start(1)] + f"({to}) {m.group(1)}" + line[m.end(1):]] + lines[li + 1:]
 
 
@@ -266,7 +277,25 @@ def rule_orphan_case(lines, li, msg, name):
     yield out[:sw] + head + [ind + "    " + j for j in jumps] + close + out[sw + 1:]
 
 
-RULES = {"other": rule_orphan_case, "redefined": rule_redefined, "undeclared": rule_undeclared, "ptr-expected": rule_ptr_expected, "implicit-conv": rule_implicit_conv,
+def rule_not_lvalue(lines, li, msg, name):
+    """`not an lvalue`: m2c writes a narrow store to a wider variable as `(s16) x = E;` -> `x = (s16) (E);`, or with
+    the cast dropped (HoM r56 AppearOneUnit)."""
+    if "lvalue" not in msg:
+        return
+    line = lines[li]
+    m = re.match(rf"^(\s*)\(({TYPES}\s*\**)\)\s*([\w\.\->\[\]]+)\s*=\s*(.+);(.*)$", line)
+    if m:
+        ind, t, x, e, rest = m.groups()
+        yield lines[:li] + [f"{ind}{x} = ({t}) ({e});{rest}"] + lines[li + 1:]
+        yield lines[:li] + [f"{ind}{x} = {e};{rest}"] + lines[li + 1:]
+
+
+def rule_other(lines, li, msg, name):
+    yield from rule_orphan_case(lines, li, msg, name)
+    yield from rule_not_lvalue(lines, li, msg, name)
+
+
+RULES = {"other": rule_other, "redefined": rule_redefined, "undeclared": rule_undeclared, "ptr-expected": rule_ptr_expected, "implicit-conv": rule_implicit_conv,
          "call-proto": rule_call_proto, "call-nonfunc": rule_call_nonfunc, "void-operand": rule_void_operand,
          "label-decl": rule_label_decl}
 

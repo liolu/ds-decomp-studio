@@ -760,6 +760,105 @@ def compile_fixes(source: str) -> str:
     if used:
         decls = "".join(f"\n    M2C_UNK {u};" for u in used)
         s = re.sub(r"^(\S.*\) \{)$", lambda m: m.group(1) + decls, s, count=1, flags=re.M)
+    return s  # MULTU_HI / MULT_HI: prototypes/multhi.py (judged: unconditional it lost on 9 of 109 HoM drafts)
+
+
+def _magic_divisor(m: int, sh: int) -> int | None:
+    """K with (x * m) >> (32 + sh) == x / K for every u32 x (checked on edges and samples), else None."""
+    k = round(2 ** (32 + sh) / m)
+    if k < 2:
+        return None
+    xs = list(range(0, 2000)) + [0xFFFFFFFF - i for i in range(200)]
+    xs += [q * k + d for q in (1, 7, 1000, (0xFFFFFFFF // k) - 1, 0xFFFFFFFF // k) for d in (-1, 0, 1) if 0 <= q * k + d <= 0xFFFFFFFF]
+    xs += [(i * 2654435761) & 0xFFFFFFFF for i in range(1, 3000)]
+    return k if all((x * m) >> (32 + sh) == x // k for x in xs) else None
+
+
+def _mult_hi(s: str) -> str:
+    """m2c's MULTU_HI / MULT_HI (high word of a 64-bit product, a division by a constant) are not defined anywhere:
+    mwcc took them for unknown functions, so the draft never got close (HoM 2026-12-07: 109 drafts). The unsigned
+    `MULTU_HI(x, M) >> S` becomes `(u32) (x) / K` when M is K's magic number; what is left gets macro definitions."""
+    if "MULTU_HI" not in s and "MULT_HI" not in s:
+        return s
+    out, i = [], 0
+    while True:
+        j = s.find("MULTU_HI(", i)
+        if j < 0:
+            out.append(s[i:]); break
+        depth, k, args, a0 = 0, j + 9, [], j + 9
+        while k < len(s):
+            c = s[k]
+            if c == "(": depth += 1
+            elif c == ")":
+                if depth == 0: break
+                depth -= 1
+            elif c == "," and depth == 0:
+                args.append(s[a0:k]); a0 = k + 1
+            k += 1
+        args.append(s[a0:k])
+        rest = re.match(r"\s*>>\s*(0x[0-9A-Fa-f]+|\d+)", s[k + 1:]) if k < len(s) else None
+        lit = [a.strip() for a in args if re.fullmatch(r"\s*(0x[0-9A-Fa-f]+|\d+)U?\s*", a)]
+        div = None
+        if len(args) == 2 and len(lit) == 1:
+            m = int(lit[0].rstrip("U"), 0)
+            sh = int(rest.group(1), 0) if rest else 0
+            kk = _magic_divisor(m, sh)
+            if kk:
+                x = args[0] if args[1].strip() == lit[0] else args[1]
+                div = f"((u32) ({x.strip()}) / {kk}U)"
+        if div:
+            out.append(s[i:j] + div)
+            i = k + 1 + (rest.end() if rest else 0)
+        else:
+            out.append(s[i:k + 1]); i = k + 1
+    s = "".join(out)
+    # fixed-point product: `((u32) (a * b) >> N) | (MULT_HI(a, b) << 32-N)` = the low word of (s64) a * b >> N
+    def fx(m):
+        n = int(m.group(3), 0)
+        return f"(s32) (((s64) {m.group(1)} * {m.group(2)}) >> {n})" if int(m.group(4), 0) == 32 - n else m.group(0)
+    s = re.sub(r"\(\(u32\) \((\w+) \* (\w+)\) >> (0x[0-9A-Fa-f]+|\d+)\) \| \(MULT_HI\(\1, \2\) << (0x[0-9A-Fa-f]+|\d+)\)", fx, s)
+    # signed division: `(x >> 0x1F) + ((s32) (x + MULT_HI(M, x)) >> S)` (M > 2^31: the `x +` adds 2^32 * x) and
+    # `(x >> 0x1F) + (MULT_HI(M, x) >> S)`, kept only when x / K gives the same for every sample
+    def sdiv(m, add):
+        x, mm, sh = m.group(1), int(m.group(2), 0), int(m.group(3), 0)
+        if add and mm < 0x80000000 or not add and mm >= 0x80000000:
+            return m.group(0)
+        k = round(2 ** (32 + sh) / mm)  # x + MULT_HI(M - 2^32, x) = high word of x * M (M unsigned)
+        if k < 2:
+            return m.group(0)
+        def ref(v):
+            mh = (v * (mm - (1 << 32) if mm >= 0x80000000 else mm)) >> 32
+            q = ((v + mh) if add else mh) >> sh
+            return q + (1 if v < 0 else 0)
+        xs = list(range(-3000, 3000)) + [-(1 << 31), (1 << 31) - 1, -(1 << 31) + 1, (1 << 31) - 2]
+        xs += [(((i * 2654435761) & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000 for i in range(1, 3000)]
+        if all(ref(v) == int(v / k) if abs(v) < 1 << 52 else False for v in xs):
+            return f"((s32) {x} / {k})"
+        return m.group(0)
+    s = re.sub(r"\((\w+) >> 0x1F\) \+ \(\(s32\) \(\1 \+ MULT_HI\((0x[0-9A-Fa-f]+), \1\)\) >> (0x[0-9A-Fa-f]+|\d+)\)",
+               lambda m: sdiv(m, True), s)
+    s = re.sub(r"\((\w+) >> 0x1F\) \+ \(MULT_HI\((0x[0-9A-Fa-f]+), \1\) >> (0x[0-9A-Fa-f]+|\d+)\)",
+               lambda m: sdiv(m, False), s)
+    # what is left: expanded in place (the judge refuses `#define`; undefined, mwcc compiled an implicit call)
+    for name, t, w in (("MULTU_HI", "u32", "u64"), ("MULT_HI", "s32", "s64")):
+        while True:
+            j = s.find(name + "(")
+            if j < 0 or (j > 0 and (s[j - 1].isalnum() or s[j - 1] == "_")):
+                break
+            k, depth, cut = j + len(name) + 1, 0, None
+            while k < len(s):
+                c = s[k]
+                if c == "(": depth += 1
+                elif c == ")":
+                    if depth == 0: break
+                    depth -= 1
+                elif c == "," and depth == 0 and cut is None:
+                    cut = k
+                k += 1
+            if cut is None or k >= len(s):
+                break
+            a, b = s[j + len(name) + 1:cut].strip(), s[cut + 1:k].strip()
+            s = s[:j] + f"(({t}) ((({w}) ({t}) ({a}) * ({t}) ({b})) >> 32))" + s[k + 1:]
     return s
 
 
