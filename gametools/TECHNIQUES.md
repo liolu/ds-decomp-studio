@@ -72,6 +72,10 @@ Three levels:
   and the switch gets `case K: goto swN_K;` (HoM r56 2026-12-07: 7/7 such drafts compile, before 0). Same day:
   `not an lvalue` `(s16) x = E;` -> `x = (s16) (E);`, read-modify-write lines get every `*(` cast at once, and the
   call-argument cast no longer casts the type name of `(u16) x` (5 + 2 more drafts compile)
+- **countdown-cast-ne** `prototypes/countcast.py NAME FILE | --dir DIR...` (proto_run): the type of a countdown test
+  picks the loop's branch: `while (--k != 0)` gave `bhi` (u32 k) / `bgt` (s32 k), the target's `bne` came from
+  `while ((s32)--k != 0);` (HoM r56 list1 func_ov123_020ab624 MATCH). Tries every cast/form, m2c's
+  `k -= 1; } while (k != 0);` too, kept when better
 - **m2c-multhi** `prototypes/multhi.py NAME FILE | --dir DIR...` (proto_run): m2c's MULTU_HI / MULT_HI are defined
   nowhere (mwcc compiles an unknown call). Rewritten as `x / K` (unsigned and signed magic division, K checked
   numerically), `(s32) (((s64) a * b) >> N)` (fixed-point product) or the 64-bit product. Judged: 18 of 109 HoM
