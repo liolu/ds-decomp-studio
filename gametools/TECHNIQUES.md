@@ -112,6 +112,10 @@ Three levels:
   fragment calling `__end__catch` = `try { } catch (...) { }` on `2.0/sp1p5 -Cpp_exceptions on`; needs
   `workbench.py merge NAME 1` (the fragment) and the .exceptix entry: submit is refused until the exception table
   data is handled (same blocker as func_0202f3f8)
+- **sibmatch** `prototypes/sibling.py NAME... [--top N]` (`sibling.py build` first, ~10 min): matched functions that
+  look like NAME (mnemonic similarity, size 0.6x-1.6x, name bonus) with their source and profile. The known r56
+  siblings rank first (02088aa8 <- 02088a1c, 020e685c <- 020e6590, mtx_RotateZ <- mtx_RotateY); about 10 r56
+  matches came from a sibling's shape AND profile (a 2.0-labelled near miss matched on its sibling's 1.2/sp3)
 - **memcpy-small** (by hand, HoM r56 lists 11 and 14, 3 MATCH): a 2-8 byte struct or byte-by-byte copy into a stack
   local = `__memcpy(&local, src, N)` (mwcc built-in, `unsigned long` length: do not redeclare it). Fixes the strb
   order and frees a register (func_ov123_02090008 11 -> 0, func_ov123_020a1a28 11 -> 0, func_ov123_02088aa8)
