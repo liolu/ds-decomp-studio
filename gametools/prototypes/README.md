@@ -20,6 +20,7 @@ Current prototypes (details in each docstring and in `../TECHNIQUES.md`):
 |---|---|---|
 | arrayglobal.py | yes | `extern T data_X;` -> `extern s32 data_X[];`, `extern T X[]; X->f` and `extern const` variants, any global name (HoM: 3 matches out of 51 near misses; r55 variants recover SND_RecvCommandReply and mtx_RotateX) |
 | bitfield.py | yes | m2c shift pairs -> bitfield reads (dead end on HoM: code unchanged) |
+| m2cstride.py | yes | m2c `&data_X + E` on an `M2C_UNK` (s32) global is scaled by 4: `(s8 *)&data_X + E` (HoM r55: 7 of 31 raw drafts closer) |
 | deprofile.py | yes | m2c's explicit `__PROFILE_ENTRY/EXIT` calls removed, `-profile` set (HoM r55: 8 of 31 raw drafts closer, e.g. onceLoopOnAna size gap 40 -> 4 bytes) |
 | ivtype.py | yes | loop counter declared u32/u16 with the test kept signed `(s32)v < N` (HoM SetObjBitMap 10 -> 0, recovered by the tool) |
 | earlyassign.py | yes | move `local = field/global;` earlier in its block (register order) |

@@ -64,6 +64,9 @@ Three levels:
 - **deprofile** `prototypes/deprofile.py NAME FILE | --dir DIR...` (proto_run): m2c turns the -profile prologue into
   `temp_r0 = __PROFILE_ENTRY(&X);` + `__PROFILE_EXIT();`; removed (temp_r0 = first param), -profile set, kept when
   better (HoM r55: 8/31 closer)
+- **m2c-stride** `prototypes/m2cstride.py NAME FILE | --dir DIR...` (proto_run): m2c writes byte offsets as `&data_X + E` on
+  `extern M2C_UNK data_X` (s32): C scales E by 4 (`[rY, r4, lsl #2]` vs the target's `[rY, r4]`). Rewritten
+  `(s8 *)&data_X + E`, kept when better (HoM r55: 7/31 raw drafts closer; found by hand in lists 17 and 28)
 - **split-symbol** `prototypes/splitsym.py [VERSION]`: a symbol made only of epilogue instructions, unreferenced, right
   after another function, is that function's tail cut off by dsd: the C emits it too, so the function can never
   match. Prints `size += tail, delete tail`; fix symbols.txt, configure, verify. HoM 2026-12-06: 4 cases (0202e4b4,
@@ -151,6 +154,9 @@ Statement / expression shape (HoM r55, 2026-12-06)
 - **O2p-noprop** loops not rotated (`b` to the test at the head) + a constant pointer held from entry: `2.0/sp1p5 -O2,p -flag no-opt_propagation` (CTRDGi_InitModuleInfo 84 -> 3)
 - **scope-sink + stmt-perm** move locals set late into the innermost block that uses them, then permute them (`prototypes/stmtperm.py NAME FILE PROFILE START END`): 2.0 spill slots and registers follow (SearchXZinCutModel 20 -> MATCH)
 - **io-local-pointer** target `mov #0x5000000` + `strh [rX,#34]`: a function-top `u16 *pal = (u16 *)0x5000000; pal[0x11]`; constant casts fold into a pool word
+- **profile-misdecode** m2c -profile drafts with `x = __PROFILE_ENTRY(...)` or `M2C_FIELD(__PROFILE_ENTRY(...), ...)`: the arguments were misdecoded and the function is often `void` with a dead return value (`mov r0, rN` before the epilogue): fix the signature and return first (KeepTouchPanelActionInShip, TG_setObjDirection_withRelay MATCH); deprofile.py only removes the calls
+- **cmp-chain-is-if** a cmp/bne chain with no jump table in the target = if/else-if in the source, even where m2c writes an irregular switch
+- **type-split-reload** read the same field once as s32 and once as u32 (or pointer / `(void *)` of an s32) to stop the load being reused, where the target reloads it
 - **resweep-after-rewrite** re-run the fj flag sweep after any structural rewrite: -flag no-opt_rebuildconditionals found the last 6 diffs of func_ov117_020ec514 on the new shape only
 Compiler flags
 - **cpp-vcall** target `mov r0,rX; ldr r1,[r0]; ldr r1,[r1,#K]; blx r1` where C gives `ldr r1,[rX]`: real C++ virtual call (`struct VA { virtual void f0(); ... }; ((VA *)p)->fN();`, `extern "C"` on the function and callees: judge then builds f.cpp with -lang=c++). Solved the HoM/Sims 2 vcall order family (Sims 2, func_02045e10)
