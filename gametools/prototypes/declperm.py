@@ -104,8 +104,9 @@ def main():
     best = min(res, key=lambda r: r[0])
     print(f'base {base} best {best[0]} ({len(res)} tried)', flush=True)
     if best[0] < base:
-        open(f[:-2] + '.best.c', 'w', encoding='utf-8').write(best[1])
-        print('wrote', f[:-2] + '.best.c', flush=True)
+        stem, ext = os.path.splitext(f)  # NAME.cpp -> NAME.best.cpp (was NAME.c.best.c, HoM r56 list7)
+        open(stem + '.best' + ext, 'w', encoding='utf-8').write(best[1])
+        print('wrote', stem + '.best' + ext, flush=True)
 
 
 if __name__ == '__main__':

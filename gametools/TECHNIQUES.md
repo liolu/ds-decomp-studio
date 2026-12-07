@@ -95,6 +95,14 @@ Three levels:
   before a call are `Fx(...)` constructor temporaries of a by-value class argument; `ldm rB, {r0, r1}` with rB in its
   own list = two field loads through an inline member's `this`; a value tested in r1 instead of r0 = the next callee
   takes a hidden argument in r0 (check its matched source)
+- **inline-to-outer-decls** (by hand, HoM r56 list7 func_ov004_020bb764/020bc064): a value in ip/lr where the target
+  has a callee-saved register that a later variable also uses: drop the inline helper, declare its locals in the
+  outer function (first), then declperm. declperm also works on the C++ virtual-call .cpp files (d165c: a local
+  declared LAST, MATCH where r55 logged decl orders as failed)
+- **index-reexpr / late pointer local** (by hand, HoM r56 list8 func_ov112_020e966c): base / index product / pointer
+  registers rotated: repeat the full `g->arr[i].f` path in the early tests, take `e = &g->arr[i]` only after them
+- **hidden-args** again (HoM r56 list8 func_ov123_020d1e18): a `bl` with no `mov r0` before it while r0 still holds an
+  incoming argument = that callee takes it (`u32 f(O *)`, call `f(o)`): the selector moved to r1, MATCH
 - **m2c-multhi** `prototypes/multhi.py NAME FILE | --dir DIR...` (proto_run): m2c's MULTU_HI / MULT_HI are defined
   nowhere (mwcc compiles an unknown call). Rewritten as `x / K` (unsigned and signed magic division, K checked
   numerically), `(s32) (((s64) a * b) >> N)` (fixed-point product) or the 64-bit product. Judged: 18 of 109 HoM
