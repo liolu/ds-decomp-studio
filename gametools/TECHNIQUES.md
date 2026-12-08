@@ -158,6 +158,15 @@ Three levels:
   into both arms, each candidate judged
 - **cpp-eh-submit** submit-many tries `-Cpp_exceptions on` files alone after the rest (they break every group they are
   in: their .exceptix/.exception entries are already in the data files)
+- **block-cut-split** `prototypes/callsplit.py NAME FILE | --dir DIR...` (proto_run) (HoM r58 list3
+  func_ov112_020ea638 3 -> MATCH; the tool alone does it): `f(a, g(), n)` -> `q = g(); f(a, q, n);` moves where mwcc
+  cuts a long straight block into scheduling blocks; the local is typed from g's prototype
+- **const-local-noprop** `prototypes/constlocal.py NAME FILE [--n 60]` (HoM r58 list1 func_ov004_020cbc84 MATCH; the
+  tool alone does it from the literal form): a constant the target materialises early gets one local for all its uses,
+  assigned at each top-level boundary before the first use, judged with `-flag no-opt_propagation`; a "best" file
+  that reads an uninitialised local points at that spot
+- **pressure counter** `prototypes/mwcc_ra/pr.py FILE.c FUNC` (Frida): per scheduler pass, live/limit at each pick;
+  more than 14 = register-pressure scheduling
 - **besttry-unsent** `prototypes/besttry.py unsent OUT` (HoM 2026-12-08: func_ov123_02094ad0 judged MATCH in r49 with
   `1.2/sp3 -flag no-opt_propagation`, never submitted): seed every non-asm attempt that judged MATCH for a function that
   is still unmatched; run it before each submit batch
@@ -273,6 +282,14 @@ HoM r57 lists 2-5 (2026-12-08)
 - **pressure-mode** (r57 OAM family, Frida schedtrace + pr.py): a loop body that starts with more than 14 live values
   is scheduled in register-pressure mode, which ignores critical-path heights (increment first, dependent loads late);
   no statement order fixes that: cut the live values entering the block (shared global pointer, fewer pool addresses)
+HoM r58 lists 3-4 (2026-12-08)
+- **partial-sum-temp** mul/mla chain in the wrong order / accumulator: `t = ah*bl + al*bh + ((ah*bh) << 16);
+  ret->v = t + ((u32)(al*bl) >> 16);` then the orders of the extraction lines (func_ov004_020b9490 3 -> MATCH)
+- **cpp-zero-in-callee** ov004 Fx family: `out->Set(Fx(x), Fx(y), Fx(z))` with the zeroing inside the inlined
+  setter (func_ov004_020cb0a4 MATCH); a const-reference setter copying field by field, called with a constructor
+  temporary, reproduces dead stack-temp stores that `o = VecF(...)` cannot (func_ov004_020beea4 MATCH)
+- **callee-param-signedness** an `s32` length parameter (FS_ReadFile style) instead of `u32` moved a load before the
+  argument movs (func_ov112_020eaa90 3 -> MATCH)
 - **inline-method-hand-expand** C++ inline method (`PVec::push_back`) written out in the caller with its locals at
   function scope fixed an r7/r8 swap (func_ov004_020c20c8 34 -> MATCH)
 Statement / expression shape (HoM r55, 2026-12-06)
