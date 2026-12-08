@@ -239,7 +239,15 @@ HoM r58 lists 13-15 (2026-12-08)
 - **const-local-early** `prototypes/slide.py NAME FILE | --dir DIR...`: where a const local is assigned relative to
   the nearest call decides where its `mov rX,#K` lands. slide moves each `local = const|local;` to every top-level
   boundary it can legally reach, judged on the header profile, then on every profile (func_ov119_020f1680: the
-  match needed `-flag no-opt_dead_assignments`, not the header's no-opt_propagation; 4 -> 0 in 9 s)
+  match needed `-flag no-opt_dead_assignments`, not the header's no-opt_propagation; 4 -> 0 in 9 s).
+  r59: also off -flag no-opt_propagation (func_ov123_0206b2e0 on 1.2/sp2p3, `i = 0;` moved: 54 -> 9;
+  func_ov112_020e7d20 42 -> 31); `--budget` (80 s) caps a run on big functions
+- **or-tree-order** `prototypes/ortree.py NAME FILE [--line N]`: mwcc evaluates a `|`/`+`/`^` chain in written order,
+  which picks the registers and the orr order. ortree judges every operand order x bracketing of each 3-5 operand
+  chain (inner bracketed sub-chains kept whole or opened), nearest first. Pair with a local assigned just before
+  the store (`lo = e->h.lo;` before `ob->w0 = ...`: OAM family func_ov113/114/115/116/117/121, 52 -> 20, r59)
+- **bitfield-position** a counter read as `<< 8 >> 24` where the target does `<< 24 >> 24` = the field is the low byte:
+  fix the struct layout first (func_ov120_020ec2c8, ov116/117 `Cn{v:8; r:24}`)
 - **radump-order** (r58 list16, func_0200273c 40 -> 0): the first-declared local gets the highest vreg index and the
   lowest callee-saved register; compiler temps (an induction `j*2`, a CSE'd load) get indices below every local.
   When the target colours a local after such temps, name them as locals, then `declperm --subset` over them
