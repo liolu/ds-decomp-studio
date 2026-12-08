@@ -235,6 +235,18 @@ Three levels:
 - **proto:pragsweep** / **pragma-profile** `pragsweep.py` - every pragma name read out of mwccarm.exe (77 for 2.0/sp1p5) on/off x -O levels, keeps those that change the code, then pairs. A source `#pragma` of the original = a `-pragma` profile in compilers.txt (TnJ: `opt_propagation off` solved 6 functions, `opt_dead_assignments off`+`opt_propagation off` kept an empty loop, CTRDGi -O2+propagation off)
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
+HoM r58 lists 10-12 + EH (2026-12-08)
+- **sibling-copy-0.96** a sibling at 0.96+ in SIBLINGS.txt: copy it word for word WITH its profile first; leftover
+  1-2 diffs come from one reused variable or one init placement (OnStartFly, func_ov115_020e7164, func_ov116_020e5158)
+- **cpp-trycatch** an fp frame with `str sp,[fp,#N]` + a separate fragment calling __end__catch = MSL helper code:
+  `.cpp` with try/catch(...) (+ `throw;`) on `2.0/sp1p5 -Cpp_exceptions on`; `workbench.py merge NAME 1` absorbs the
+  fragment, `ehsplit.py NAME --src FILE` splits the tables (f538, f6fc, f78c, bb24 done)
+- **eh-table-format** decode a table: `mwldarm.exe -dis -show exceptions x.o` (paste ROM bytes over a .o's .exception).
+  Header 4 bytes (saved regs, frame size, fp), then a halfword PC range (hi = start*2, lo = length*2, first to last
+  call return address), actions (0x8f SPECIFICATION + type-string pointer, 0x8d ACTIVECATCHBLOCK). A throw(T) spec
+  points to the compiler's "!T!" string in .data: operator new[] = `throw(std::bad_alloc)` (func_0202f470 table
+  matches but the pointer is a relocation: ehsplit refuses relocations, TODO). func_0202f3f8 (operator new): ROM range
+  starts after the malloc call, every source/profile tried covers it (scratchpad eh.py prints tables)
 HoM r58 lists 7-9 (2026-12-08)
 - **stack-param-O2p** radump shows the coloring already right and only one load sits in the wrong place (scheduled at
   entry): make the value a plain stack parameter (its vreg gets a low index) and try `-O2,p`, which keeps the load in
