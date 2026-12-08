@@ -34,6 +34,19 @@ def _writes(line: str) -> set:
     return w
 
 
+def _ends_stmt(lines, p, skip):
+    """the line before insertion point p (line `skip` is the one being moved) closes a statement: otherwise the moved
+    line becomes the body of a brace-less `if (...)` / `for (...)` / `else` or splits a multi-line statement
+    (HoM r59 list6 func_ov123_0208cbd8: `k0 = 0;` slid under an `if`, read uninitialised on the other path)"""
+    j = p - 1
+    while j >= 0 and (j == skip or not lines[j].strip()):
+        j -= 1
+    if j < 0:
+        return True
+    t = re.sub(r'//.*$|/\*.*?\*/', '', lines[j]).rstrip()
+    return not t or t.endswith((';', '{', '}')) or t.lstrip().startswith('#')
+
+
 def variants(src: str, name: str, n: int = 80) -> list:
     sp = hunt.body_span(src, name)
     if not sp:
@@ -68,7 +81,7 @@ def variants(src: str, name: str, n: int = 80) -> list:
         # insertion points p = "before original line p", top-level statements only, nearest first
         ps = [p for p in range(up, min(down, len(lines) - 1) + 1)
               if p not in (i, i + 1) and lines[p].strip() and re.match(r'[ \t]*', lines[p]).group(0) == base
-              and not DECL.match(lines[p])]
+              and not DECL.match(lines[p]) and _ends_stmt(lines, p, i)]
         for p in sorted(ps, key=lambda p: abs(p - i)):
             q = p if p < i else p - 1  # the same line's index in `rest`
             out.append(src[:bs] + '\n'.join(rest[:q] + [lines[i]] + rest[q:]) + src[be - 1:])
