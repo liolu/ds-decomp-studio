@@ -235,6 +235,16 @@ Three levels:
 - **proto:pragsweep** / **pragma-profile** `pragsweep.py` - every pragma name read out of mwccarm.exe (77 for 2.0/sp1p5) on/off x -O levels, keeps those that change the code, then pairs. A source `#pragma` of the original = a `-pragma` profile in compilers.txt (TnJ: `opt_propagation off` solved 6 functions, `opt_dead_assignments off`+`opt_propagation off` kept an empty loop, CTRDGi -O2+propagation off)
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
+HoM r58 lists 7-9 (2026-12-08)
+- **stack-param-O2p** radump shows the coloring already right and only one load sits in the wrong place (scheduled at
+  entry): make the value a plain stack parameter (its vreg gets a low index) and try `-O2,p`, which keeps the load in
+  the loop preheader (func_ov004_020bb174/bb328 12 -> 0; profsweep finds the profile at once)
+- **extern-array-1** `extern T sym[1];` walked past its end makes the alias set ALL: a store stays before a load
+  (func_ov112_020e1d9c 7 -> 4)
+- **sibling-split-stmt** an expression-order search stalls: copy the sibling's split statement as is, a two-term
+  partial first, then a scoped block with named temporaries ORing in the rest (func_ov117_020ecbe4 8 -> 0, OAM word)
+- **judge reads the header** `workbench.py judge` now tries the file's `/* compiler: */` profile first; before
+  2026-12-08 it ignored it (a -Cpp_exceptions on .cpp compiled as a tail call and looked like 11 diffs)
 HoM r58 list5 (2026-12-08)
 - **copy-1.00-sibling** a sibling at 1.00 in SIBLINGS.txt: copy its source word for word, rename name/callees/data
   (func_ov004_020bb518 from bbe18). Now done without AI by clone-modules

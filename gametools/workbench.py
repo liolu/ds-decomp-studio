@@ -463,6 +463,12 @@ def judge(name: str, source: str, profile: str | None = None) -> dict:
         profiles = [profile] if profile else am.thumb_profiles()
     else:
         profiles = [profile] if profile else [f"{v} {e}".strip() for v, e in am.profiles_for(name, size, addr)]
+    # the file's own `/* compiler: */` header first: it carries the flags no default profile has (-Cpp_exceptions
+    # on, -O2,p, -flag ...); without it a try/catch .cpp compiled as a tail call (HoM 2026-12-08)
+    if not profile and source.startswith(am.MARKER):
+        head = source.split("*/", 1)[0][len(am.MARKER):].strip()
+        if head and am.MWCC_ROOT.joinpath(head.split(" ")[0], "mwccarm.exe").exists():
+            profiles = [head] + [p for p in profiles if p != head]
     target = pc.target_bytes(addr, size)
     best = None
     for prof in profiles:
