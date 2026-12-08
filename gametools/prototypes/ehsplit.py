@@ -9,7 +9,10 @@ so the link held those bytes twice. For each NAME this tool:
      record's pointer, or the end of .exception);
   2. compiles src/auto/NAME.cpp (the build's mwcc rule + its compilers.txt profile) and refuses unless the object's
      .exceptix is that record (same size word, relocations to NAME and to its own .exception) and its .exception is
-     byte-equal to the range, without relocations;
+     byte-equal to the range (the linker's pad to 4 allowed). A pointer of .exception into the object's own .data (a
+     throw spec's "!std::bad_alloc!" string) is accepted when the table word names an address whose bytes, in a
+     plain .data file, are that .data: the string is cut out of that file into NAME's entry, the symbol before it is
+     sized (byte[N]), mwcc's local name (`@9`) is declared `local` there and relocs.txt gets the unaligned pointer;
   3. splits the data files around the record / range (before part keeps the file, after part = new file
      src/data/main_<sec>_<addr>.c, u32/u16/u8 array by alignment, byte-exact) and fixes their delinks entries;
   4. adds `.exception` / `.exceptix` ranges to NAME's own delinks entry (so the LCF places the object's sections
@@ -35,6 +38,7 @@ import project  # noqa: E402
 ROOT = project.ROOT
 DELINKS = project.DELINKS
 SYMBOLS = project.SYMBOLS
+RELOCS = project.ARM9 / "relocs.txt"
 LCF_SYMBOLS = project.ARM9 / "lcf_symbols.txt"
 DATA = ROOT / "src" / "data"
 AUTO = ROOT / "src" / "auto"
@@ -186,6 +190,7 @@ def read_elf(path: Path) -> dict:
                 sym = syms[info >> 8]
                 tgt["relocs"].append((off, info & 0xFF, sym[0], secs[sym[2]]["name"] if 0 < sym[2] < len(secs) else "",
                                       add))
+    by["_symvals"] = {n: v for n, v, _shn in syms}
     return by
 
 
@@ -263,7 +268,9 @@ def find(name: str, text: str):
     return t, ad, w, er
 
 
-def check(name: str, words: list[str], er, raw: bytes, obj: Path) -> list[str]:
+def check(name: str, words: list[str], er, raw: bytes, obj: Path, plan: dict | None = None) -> list[str]:
+    """`plan`: filled with {"data": (address, bytes)} when the table points into the object's own .data (a throw
+    spec's type string, "!std::bad_alloc!"): that .data must be delinked at the address the table holds."""
     o = read_elf(obj)
     errs = []
     x = o.get(".exceptix")
@@ -286,11 +293,30 @@ def check(name: str, words: list[str], er, raw: bytes, obj: Path) -> list[str]:
         else:
             # the linker pads each object's .exception to its alignment (4): a 17-byte table fills 20 bytes
             al = max(4, e.get("align") or 4)
-            padded = e["data"] + bytes(-len(e["data"]) % al)
-            if e["data"] != raw and padded != raw:
+            data = bytearray(e["data"])
+            table = bytearray(raw)
+            # absolute pointers into the object's own .data (R_ARM_ABS32 = 2): the table word says where it lands
+            at, ptrs = set(), []
+            for off, typ, sym, sec, add in e["relocs"]:
+                if typ != 2 or sec != ".data" or off + 4 > len(table):
+                    errs.append(f".exception relocation {(off, typ, sym, sec, add)}: not handled")
+                    continue
+                p = struct.unpack_from("<I", table, off)[0]
+                at.add(p - add - o["_symvals"].get(sym, 0) + struct.unpack_from("<I", data, off)[0])
+                ptrs.append((off, p, sym))
+                data[off:off + 4] = table[off:off + 4] = b"\0\0\0\0"
+            if len(at) > 1:
+                errs.append(f".exception pointers disagree on where the object's .data lands: {sorted(at)}")
+            elif at:
+                d = o.get(".data")
+                if not d or not d["size"]:
+                    errs.append(".exception points into .data but the object has none")
+                elif plan is not None:
+                    plan["data"] = (at.pop(), d["data"])
+                    plan["ptrs"] = ptrs
+            padded = bytes(data) + bytes(-len(data) % al)
+            if bytes(data) != bytes(table) and padded != bytes(table):
                 errs.append(f".exception differs: obj {e['data'].hex()} table {raw.hex()}")
-            if e["relocs"]:
-                errs.append(f".exception has relocations {e['relocs']}: not handled")
     else:
         if 8 in rel or struct.unpack_from("<I", x["data"], 8)[0] != int(words[2], 0):
             errs.append(f".exceptix inline word differs from {words[2]}")
@@ -349,9 +375,17 @@ def main() -> None:
             if not et:
                 raise SystemExit(f"{name}: .exception range {er[0]:#x}-{er[1]:#x} is not inside one data file")
             raw = et.bytes[er[0] - et.start:er[1] - et.start]
+        plan = {}
         with tempfile.TemporaryDirectory() as tmp:
-            errs = check(name, words, er, raw, compile_obj(cpp, Path(tmp)))
-        desc = f".exceptix {rec:#010x}-{rec + 12:#010x}" + (f", .exception {er[0]:#010x}-{er[1]:#010x}" if er else "")
+            errs = check(name, words, er, raw, compile_obj(cpp, Path(tmp)), plan)
+        dcut = None
+        if "data" in plan and not errs:
+            try:
+                dcut = data_cut(text, *plan["data"])
+            except SystemExit as ex:
+                errs.append(str(ex))
+        desc = f".exceptix {rec:#010x}-{rec + 12:#010x}" + (f", .exception {er[0]:#010x}-{er[1]:#010x}" if er else "") \
+            + (f", .data {dcut[1]:#010x}-{dcut[2]:#010x}" if dcut else "")
         if errs:
             print(f"{name}: REFUSED ({desc})\n  " + "\n  ".join(errs))
             continue
@@ -365,6 +399,12 @@ def main() -> None:
         # the function's own entry gets the two ranges
         own = next(b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}.cpp")
         add = (sec_line(".exception", *er) if er else "") + sec_line(".exceptix", rec, rec + 12)
+        if dcut:
+            text = data_split(text, dcut, defined)
+            own = next(b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}.cpp")
+            add += sec_line(".data", dcut[1], dcut[2])
+            data_symbols(dcut, plan["ptrs"])
+            data_relocs(er[0], plan["ptrs"])
         text = text[:own[2]] + add + text[own[2]:]
         DELINKS.write_text(text, encoding="utf-8", newline="\n")
         if (defined or released) and LCF_SYMBOLS.exists():
@@ -434,6 +474,124 @@ def split(t: Table, a: int, b: int, text: str, defined: list[str], released: lis
         path.write_text(render(t.sec, name, b, t.marker, externs=t.externs, **kw), encoding="utf-8", newline="\n")
         defined.append(name)
         new_block += ("\n" if new_block else "") + f"src/data/{path.name}:\n    complete\n" + sec_line(t.sec, b, t.end)
+    return text[:blk[1]] + new_block + text[blk[2]:]
+
+
+PLAIN = re.compile(r"^(?:static\s+)?(?:const\s+)?(u8|u16|u32)\s+(\w+)\[(\d*)\]\s*=\s*\{(.*?)\};", re.S | re.M)
+
+
+def data_cut(text: str, addr: int, objdata: bytes):
+    """The plain .data file (`uN name[] = {numbers};`) holding [addr, addr + len padded to 4): refuses unless its
+    bytes there are the object's .data, the padding zero. Returns (path, a, b, start, end, bytes, name, marker)."""
+    b_end = addr + len(objdata) + (-len(objdata) % 4)
+    for path, _x, _y, lines in delinks_blocks(text):
+        r = ranges_of(lines)
+        if not (path.startswith("src/data/") and list(r) == [".data"]):
+            continue
+        s, e = r[".data"]
+        if not s <= addr < e:
+            continue
+        if b_end > e:
+            raise SystemExit(f".data {addr:#x}-{b_end:#x} runs past {path} (ends {e:#x})")
+        t = (ROOT / path).read_text(encoding="utf-8")
+        m = PLAIN.search(t)
+        toks = [x.strip() for x in m.group(4).split(",") if x.strip()] if m else []
+        if not m or not all(re.fullmatch(r"0[xX][0-9a-fA-F]+|\d+", x) for x in toks):
+            raise SystemExit(f"{path}: not a plain numeric array (pointers?): not handled")
+        fmt = {"u8": "<B", "u16": "<H", "u32": "<I"}[m.group(1)]
+        raw = b"".join(struct.pack(fmt, int(x, 0)) for x in toks)
+        if len(raw) != e - s:
+            raise SystemExit(f"{path}: array is {len(raw):#x} bytes, delinks range {e - s:#x}")
+        got = raw[addr - s:b_end - s]
+        want = objdata + bytes(b_end - addr - len(objdata))
+        if got != want:
+            raise SystemExit(f".data at {addr:#x} is {got.hex()}, the object's .data {want.hex()}")
+        marker = t.split("\n", 1)[0] if t.startswith("/* compiler:") else "/* compiler: 2.0/sp1p5 */"
+        return path, addr, b_end, s, e, raw, m.group(2), marker
+    raise SystemExit(f".data {addr:#x}: no plain data file holds it")
+
+
+def _plain(name: str, start: int, raw: bytes, marker: str) -> str:
+    if start % 4 == 0 and len(raw) % 4 == 0:
+        decl = f"u32 {name}[{len(raw) // 4}] = {{" + ", ".join(f"0x{w:08X}" for w, in struct.iter_unpack("<I", raw)) + "};"
+    elif start % 2 == 0 and len(raw) % 2 == 0:
+        decl = f"u16 {name}[{len(raw) // 2}] = {{" + ", ".join(f"0x{h:04X}" for h, in struct.iter_unpack("<H", raw)) + "};"
+    else:
+        decl = f"u8 {name}[{len(raw)}] = {{" + ", ".join(f"0x{c:02X}" for c in raw) + "};"
+    return "\n".join([marker, '#include "m2c.h"', "", decl, ""])
+
+
+def _add_symbol(addr: int) -> None:
+    """symbols.txt gets data_ADDR (kind:data(any)) when nothing starts there: dsd sizes a data symbol up to the
+    next one, and a file boundary inside a symbol is refused."""
+    lines = SYMBOLS.read_text(encoding="utf-8").splitlines()
+    if any(re.search(rf"addr:0x{addr:08x}\b", l) for l in lines):
+        return
+    pos = len(lines)
+    for k, l in enumerate(lines):
+        m = re.search(r"addr:0x([0-9a-f]{8})", l)
+        if m and int(m.group(1), 16) > addr:
+            pos = k
+            break
+    lines.insert(pos, f"data_{addr:08x} kind:data(any) addr:0x{addr:08x}")
+    SYMBOLS.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def data_symbols(cut, ptrs) -> None:
+    """symbols.txt: the data symbol that ran over [a, b) is sized to stop at a (kind:data(byte[N])), and the object's
+    own local name for its .data (mwcc's `@9`) is declared `local` at a: dsd's check finds that name in the link, and
+    a relocation needs a symbol at its target (HoM func_0202f470, 2026-12-08)."""
+    _path, a, b, *_rest = cut
+    lines = SYMBOLS.read_text(encoding="utf-8").splitlines()
+    rows = sorted(((int(m.group(1), 16), k) for k, l in enumerate(lines)
+                   if (m := re.search(r"addr:0x([0-9a-f]{8})", l))), key=lambda x: x[0])
+    prev = [k for ad, k in rows if ad < a]
+    if prev:
+        k = prev[-1]
+        m = re.match(r"(\S+) kind:data\(any\) addr:0x([0-9a-f]{8})(.*)$", lines[k])
+        if m:
+            lines[k] = f"{m.group(1)} kind:data(byte[{a - int(m.group(2), 16)}]) addr:0x{m.group(2)}{m.group(3)}"
+    names = sorted({sym for _o, p, sym in ptrs if p == a})
+    if names and not any(re.search(rf"addr:0x{a:08x}\b", l) for l in lines):
+        k = next((k for ad, k in rows if ad > a), len(lines))
+        size = len(cut[5][a - cut[3]:b - cut[3]].rstrip(b"\0")) + 1  # the string and its terminator
+        lines.insert(k, f"{names[0]} kind:data(byte[{size}]) addr:0x{a:08x} local")
+    SYMBOLS.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def data_relocs(start: int, ptrs) -> None:
+    """relocs.txt: the table's pointers (unaligned inside .exception, so dsd never recorded them) as `load`
+    relocations: the delinked original then carries the same relocation as the object."""
+    lines = RELOCS.read_text(encoding="utf-8").splitlines()
+    for off, p, _sym in ptrs:
+        frm = start + off
+        if any(l.startswith(f"from:0x{frm:08x} ") for l in lines):
+            continue
+        new = f"from:0x{frm:08x} kind:load to:0x{p:08x} module:main"
+        k = next((k for k, l in enumerate(lines) if (m := re.match(r"from:0x([0-9a-f]+)", l)) and int(m.group(1), 16) > frm),
+                 len(lines))
+        lines.insert(k, new)
+    RELOCS.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def data_split(text: str, cut, defined: list[str]) -> str:
+    """Cut [a, b) out of the plain .data file: the file keeps [start, a), a new main_data_B.c holds [b, end)."""
+    path, a, b, s, e, raw, name, marker = cut
+    blk = next(x for x in delinks_blocks(text) if x[0] == path)
+    before, after = raw[:a - s], raw[b - s:]
+    new_block = ""
+    if before:
+        (ROOT / path).write_text(_plain(name, s, before, marker), encoding="utf-8", newline="\n")
+        new_block = f"{path}:\n    complete\n" + sec_line(".data", s, a)
+    else:
+        (ROOT / path).unlink()
+    if after:
+        nm = f"data_{b:08x}"
+        (DATA / f"main_data_{b:08x}.c").write_text(_plain(nm, b, after, marker), encoding="utf-8", newline="\n")
+        defined.append(nm)
+        new_block += ("\n" if new_block else "") + f"src/data/main_data_{b:08x}.c:\n    complete\n" \
+            + sec_line(".data", b, e)
+        _add_symbol(b)
     return text[:blk[1]] + new_block + text[blk[2]:]
 
 

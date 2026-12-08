@@ -235,6 +235,13 @@ Three levels:
 - **proto:pragsweep** / **pragma-profile** `pragsweep.py` - every pragma name read out of mwccarm.exe (77 for 2.0/sp1p5) on/off x -O levels, keeps those that change the code, then pairs. A source `#pragma` of the original = a `-pragma` profile in compilers.txt (TnJ: `opt_propagation off` solved 6 functions, `opt_dead_assignments off`+`opt_propagation off` kept an empty loop, CTRDGi -O2+propagation off)
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
+HoM r58 lists 13-15 (2026-12-08)
+- **const-local-early** under `no-opt_propagation` where a const local is assigned relative to the nearest earlier
+  call decides where its `mov rX,#K` lands: move the assignment across that call (func_ov119_020f1680 3 -> 0)
+- **int-cast-rmw** a load the target keeps after a store to another global: write the store as a word RMW through
+  a cast (`*(u32 *)((u8 *)g + off) |= bit`) (func_ov121_020f3294 25 -> 23)
+- **eh-data-string** ehsplit now takes a table pointing into the object's .data (throw spec string): func_0202f470
+  (operator new[] `throw(std::bad_alloc)`) delinked with its "!std::bad_alloc!" string, local `@9` + relocs.txt
 HoM r58 lists 10-12 + EH (2026-12-08)
 - **hidden-sibling-consts** `prototypes/sibling.py NAME --consts`: SIBLINGS.txt (mnemonic similarity) missed
   PutSelUnitKazuIcon's real sibling checkMakeUnitKazuByRace, found by grepping 0x2c0; this ranks matched sources by

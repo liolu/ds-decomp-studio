@@ -171,13 +171,20 @@ def profile_padding(unit: dict, section: dict, profnames: dict) -> bool:
     return abs(float(section.get("fuzzy_match_percent", 0)) - expected) < 0.01
 
 
-def exception_padding(section: dict, rom_ok: bool) -> bool:
+def exception_padding(unit: dict, section: dict, rom_ok: bool) -> bool:
     """EXCEPTION PADDING: a C++ function built with -Cpp_exceptions on owns its `.exception` table (prototypes/
     ehsplit.py), which the original linker padded to 4 bytes (a 17-byte table fills 20). Delinked as the padded
     range, it links byte-identically (a shorter range leaves a gap that shifts every overlay), while the object only
     holds the table: objdiff reports 2n/(n+m). With the ROM byte-identical, exactly that ratio for a 1-3 byte pad is
-    accepted -- and nothing else."""
-    if section.get("name") != ".exception" or not rom_ok:
+    accepted -- and nothing else. Same for the .data of such a unit (a throw spec's "!std::bad_alloc!" string the
+    table points to, 17 bytes in 20)."""
+    if not rom_ok:
+        return False
+    name = section.get("name")
+    if name == ".data":
+        if not any(x.get("name") == ".exception" for x in unit.get("sections", [])):
+            return False
+    elif name != ".exception":
         return False
     target = int(section.get("size", 0))
     if target <= 0 or target % 4:
@@ -265,7 +272,7 @@ def cmd_verify(args):
                 if s["name"] == ".ctor" and "fuzzy_match_percent" not in s and rom_ok:
                     continue
                 if float(s.get("fuzzy_match_percent", 0)) < 100.0 and not profile_padding(u, s, profnames) \
-                        and not exception_padding(s, rom_ok):
+                        and not exception_padding(u, s, rom_ok):
                     print(f"FAIL: {u['metadata'].get('source_path')} is marked complete but {s['name']} is "
                           f"{float(s.get('fuzzy_match_percent', 0)):.2f}%")
                     ok = False
