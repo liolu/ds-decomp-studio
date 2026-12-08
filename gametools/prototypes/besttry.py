@@ -135,6 +135,10 @@ def fix_profile(name, p):
     if not asm:
         return p, ''
     has = '__PROFILE_ENTRY' in '\n'.join(asm.splitlines()[:5])
+    # -pid reserves r9 (sb): a target that saves r9/sb as an ordinary callee-saved register was not built with it
+    # (HoM r57 list7 func_ov123_0208cfd0 RC4: profsweep picked `1.2/sp3 -pid` at 60 diffs, plain 1.2/sp3 = MATCH)
+    if '-pid' in p.split() and re.search(r'^\s*(push|stmdb sp!,)\s*\{[^}]*\b(r9|sb)\b', asm, re.M):
+        p = ' '.join(x for x in p.split() if x != '-pid')
     # compiler family: 2.0 pushes r3 as padding to keep 8-byte stack alignment (`push {r3, r4, ..., lr}`), 1.2 never
     # saves a caller-saved r3 (HoM r55 list26 CalcModelMatrix: every attempt was 1.2, MATCH on 2.0/sp1p5 -profile)
     pushes = [l for l in asm.splitlines()[1:8] if re.match(r'\s*(push|stmdb sp!,)\s*\{', l) and '{r0, lr}' not in l]
