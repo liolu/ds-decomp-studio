@@ -236,6 +236,9 @@ Three levels:
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
 HoM r58 lists 10-12 + EH (2026-12-08)
+- **hidden-sibling-consts** `prototypes/sibling.py NAME --consts`: SIBLINGS.txt (mnemonic similarity) missed
+  PutSelUnitKazuIcon's real sibling checkMakeUnitKazuByRace, found by grepping 0x2c0; this ranks matched sources by
+  the rare immediates (>= 0x40) they share with NAME, rare ones weighing more (cache build/hunt/constcache.json)
 - **sibling-copy-0.96** a sibling at 0.96+ in SIBLINGS.txt: copy it word for word WITH its profile first; leftover
   1-2 diffs come from one reused variable or one init placement (OnStartFly, func_ov115_020e7164, func_ov116_020e5158)
 - **cpp-trycatch** an fp frame with `str sp,[fp,#N]` + a separate fragment calling __end__catch = MSL helper code:

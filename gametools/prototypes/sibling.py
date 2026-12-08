@@ -140,7 +140,74 @@ def query(names, top=5):
             print('  (no matched function within 0.6x-1.6x and 50 % alike)')
 
 
+IMM = re.compile(r'#(-?0x[0-9a-fA-F]+|-?\d+)')
+CCACHE = Path('build/hunt/constcache.json')  # {source file: [mtime, its integer literals]}
+COMMON = {0xff, 0xffff, 0x100, 0x1000, 0x10000, 0x7fff, 0x8000, 0x80000000}
+
+
+def _imms(asm):
+    """uncommon immediates of a dsd listing: offsets/strides/sizes >= 0x40 (small ones are everywhere)"""
+    out = set()
+    for l in asm.splitlines():
+        for m in IMM.findall(l.split(';')[0]):
+            v = abs(int(m, 0))
+            if v >= 0x40 and v not in COMMON and not (v & (v - 1) == 0 and v >= 0x1000):
+                out.add(v)
+    return out
+
+
+def consts(names, top=5):
+    """Hidden siblings (HoM r58 list 11, PutSelUnitKazuIcon <- checkMakeUnitKazuByRace, found by grepping 0x2c0):
+    matched source files that spell the most of NAME's uncommon immediates, rare constants weighing more."""
+    import math
+    import workbench as wb
+    done, _ = matched()
+    idx, prof = sources()
+    lit = re.compile(r'\b(0x[0-9a-fA-F]+|\d+)\b')
+    files = {}
+    try:
+        cache = json.loads(CCACHE.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        cache = {}
+    for m in done:
+        f = idx.get(m)
+        if f and f not in files:
+            try:
+                mt = os.path.getmtime(f)
+                if f in cache and cache[f][0] == mt:
+                    files[f] = set(cache[f][1])
+                    continue
+                files[f] = {int(x, 0) for x in lit.findall(Path(f).read_text(encoding='utf-8', errors='replace'))}
+                cache[f] = [mt, sorted(files[f])]
+            except (OSError, ValueError):
+                pass
+    CCACHE.write_text(json.dumps(cache), encoding='utf-8')
+    df = {}
+    for vs in files.values():
+        for v in vs:
+            df[v] = df.get(v, 0) + 1
+    for n in names:
+        wb.select_module(n)
+        want = _imms(wb.am.function_asm(n) or '')
+        print(f'{n}: constants {", ".join(hex(v) for v in sorted(want)) or "-"}')
+        rows = []
+        for f, vs in files.items():
+            hit = want & vs
+            if len(hit) >= 2 or (hit and df.get(next(iter(hit)), 99) <= 3):
+                rows.append((sum(math.log(len(files) / df[v]) for v in hit), f, hit))
+        rows.sort(reverse=True)
+        for s, f, hit in rows[:top]:
+            print(f'  {s:5.1f} {f}  [{prof.get(f, "default profile")}]  {", ".join(hex(v) for v in sorted(hit))}')
+        if not rows:
+            print('  (no matched file spells two of these constants)')
+
+
 if __name__ == '__main__':
+    if '--consts' in sys.argv:
+        a = [x for x in sys.argv[1:] if x != '--consts']
+        top = int(a[a.index('--top') + 1]) if '--top' in a else 5
+        consts([x for i, x in enumerate(a) if x != '--top' and (i == 0 or a[i - 1] != '--top')], top)
+        sys.exit(0)
     a = sys.argv[1:]
     if not a:
         print(__doc__); sys.exit(1)
