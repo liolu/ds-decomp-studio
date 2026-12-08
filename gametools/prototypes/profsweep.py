@@ -60,15 +60,17 @@ def profiles(name, own, f=None):
                 out.append(q)
     if own and '-thumb' in own.split():
         out = [own] + [p + ' -thumb' for p in out if p.startswith('1.2/') and '-thumb' not in p]
-    # a `movs r0,#0` right after a `bl` (an assert written `(f(), 0)`) survives only at -O1 on 2.0: every -O2+ level
-    # drops it (HoM r59 list12 WH_StartScan, 14 -> 25 valid only with -O1). Try -O1 on 2.0 and on the file's own flags.
+    # a `movs r0,#0` right after a `bl` (an assert written `(void)(ok || (f(), 0));`) survives on 2.0 -O4 only with
+    # the three flags together (no single or paired flag keeps it; HoM r59 list15: WH_StartScan, WH_StateInStartScan,
+    # WH_ChildConnect, WH_ParentConnect all MATCH), or at -O1 (list12, but -O1 breaks the rest of those functions).
     try:
         import auto_match as am
         asm = am.function_asm(name) or ''
     except Exception:
         asm = ''
     if re.search(r'\n\s*bl\s+\S+\s*\n\s*movs\s+r0,\s*#0x0\s*\n', asm):
-        for p in ('2.0/sp1p5 -O1', f'2.0/sp1p5 {extra} -O1'.replace('  ', ' ')):
+        three = '-flag no-opt_propagation -flag no-opt_dead_assignments -flag no-opt_optimizecontrolflow'
+        for p in (f'2.0/sp1p5 {three}', '2.0/sp1p5 -O1', f'2.0/sp1p5 {extra} -O1'.replace('  ', ' ')):
             q, _ = besttry.fix_profile(name, p)
             if q not in out:
                 out.append(q)
