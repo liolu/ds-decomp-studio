@@ -131,6 +131,19 @@ Three levels:
 - **loop-var-reuse / var-split** `prototypes/loopvars.py NAME FILE [--limit 300] [-j 6]` (proto_run) (HoM r56 lists 12-19, ~6 MATCH by hand; the tool finds func_ov117_020e30d8 again, 43 -> 0): which existing local each loop uses as
   counter / offset / pointer, fresh or shared, and the order of their zero-inits, changes the colouring where
   declaration order does not; enumerate the combinations (~100) and judge each
+- **div-helper-operator** `prototypes/divcall.py NAME FILE | --dir DIR...` (proto_run) (HoM r56 list22 MoveChangeLookPos
+  33 -> MATCH): `func_0202d478(a, b)` / `_s32_div_f` is the compiler's signed `/` helper (`func_0202d684` / `_u32_div_f`
+  unsigned). As `/` the compiler knows the call writes no memory, so loads are reused across it; then DROP the pointer
+  locals that only existed to hold those loads. The tool does the rewrite alone: 0/15 HoM files closer (2026-12-08), the
+  match also needed the locals removed by hand
+- **hidden-arg check** `prototypes/arity.py NAME FILE | --dir DIR...` (report only) (HoM r56 list21 func_ov112_020e4b44:
+  MIi_CpuCopy16 declared with 2 arguments, the real call passes 3; 25 register-rename diffs -> MATCH): flags each call
+  with fewer arguments than the matched sources declare for that callee (build/hunt/arity.json) or than the target
+  leaves set in r0-r3 before the `bl` (a register whose last write is not read again = argument). 2026-12-08 sweep of
+  the r56/r57 near misses: ~150 flags, noisy (`f()` K&R declarations, constructors), the 'both clues' ones are best
+- **besttry-unsent** `prototypes/besttry.py unsent OUT` (HoM 2026-12-08: func_ov123_02094ad0 judged MATCH in r49 with
+  `1.2/sp3 -flag no-opt_propagation`, never submitted): seed every non-asm attempt that judged MATCH for a function that
+  is still unmatched; run it before each submit batch
 - **hidden-return** (HoM r56 list12 func_ov123_0207c64c): `void` -> `s32` with `return 0;` when the trailing zero
   constant sits in the wrong register
 - **m2c-multhi** `prototypes/multhi.py NAME FILE | --dir DIR...` (proto_run): m2c's MULTU_HI / MULT_HI are defined
@@ -192,6 +205,32 @@ Three levels:
 - **proto:pragsweep** / **pragma-profile** `pragsweep.py` - every pragma name read out of mwccarm.exe (77 for 2.0/sp1p5) on/off x -O levels, keeps those that change the code, then pairs. A source `#pragma` of the original = a `-pragma` profile in compilers.txt (TnJ: `opt_propagation off` solved 6 functions, `opt_dead_assignments off`+`opt_propagation off` kept an empty loop, CTRDGi -O2+propagation off)
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
+HoM r56 list22 (2026-12-08)
+- **struct-pad-shift** every load/store past some offset differs by the same constant (4): a padding array of the struct
+  has the wrong size (changeMoveAction `padc[0x10]` -> `[0xc]`, 38 -> 9), check the layout before registers
+- **copy-then-advance** (1.2 Thumb, func_ov123_020ac654 29 -> MATCH): the parameter stays the fixed base; a copy
+  `p = start;` as the FIRST statement is the moving pointer, advanced in separate statements (`p += 6; p += len;`): one
+  expression folds the copy back into the parameter
+- **stack-local-order** the declaration order of address-taken locals sets their stack slots (`s32 sp8; s32 sp4; T t;`
+  took changeMoveAction 9 -> 0): permute only the address-taken ones
+- **volatile-reload** (r56 list21 func_ov112_020e7ecc 15 -> MATCH): the target reloads a global field inside a loop
+  whose only store is to a field of another type; type-based alias analysis hoists our load: make that field (or that
+  one read) volatile
+- **stack-slot-from-target** read the sp offsets of the struct locals in the target and declare them highest offset
+  first (func_ov004_020c3b10 43 -> 34, every sp offset right)
+- **decl-subset-exhaustive** `declperm.py NAME FILE --subset a,b,c,d` (r56 list20 setOneMojiChr: random declperm
+  stalled at 11, the 24 orders of the 4 inner-loop locals gave MATCH): every order of only the locals whose registers
+  still differ. declperm now also reads the file's profile header, skips brace-initialised arrays and trailing comments
+- **repeat-to-inline-helper** (r56 list20 MoveViewPoint 21 -> MATCH): 3 near-identical `g->X += div(g->Y - g->X, n)`
+  lines -> one `static inline` helper taking the struct pointer and an index (`p[k]`, `p[k + 3]`): the counter/pointer
+  register swap went away
+- **cpp-vcall-regs** (r56 list20 func_ov110_020e1ef4 1.2/sp3, 25 -> MATCH): a C function-pointer vtable call has the
+  same instructions as a C++ virtual call but other registers; a real class with dummy virtuals for the slot offsets
+  (+8/+12 = two dummies first) and `extern "C"` fixed it; other VX stream readers in ov110/ov111 are candidates
+- **pool-dup-addend** a target pool holding the same address twice: an access through another symbol with a negative
+  index (`data_ov105_020d0904[-2]` = `data_0900`) makes its own pool word (r56 list20 func_ov105_020d04a4, still 1 word)
+- **inline-method-hand-expand** C++ inline method (`PVec::push_back`) written out in the caller with its locals at
+  function scope fixed an r7/r8 swap (func_ov004_020c20c8 34 -> MATCH)
 Statement / expression shape (HoM r55, 2026-12-06)
 - **iv-offset-order** loop: only `add rX, iv, base` operand order wrong: write that ONE access as `s32 off = i * K;` at the loop top and `*(T *)((u8 *)(off + (s32)base) + offs)`, other accesses stay typed (KihonPalTrans, last diff)
 - **cpp-member-on-temp** ov004 Fx C++ family: member function/operator on the rvalue of a struct-returning call (`g(a).deg()`, `tbl[(f(a) >> 16) + 0x5A]` with `struct Fx { s32 v; Fx(){} s32 operator>>(s32) const; }`, `extern Fx tbl[]`): gives `add r1,sp,#0; ldr r1,[r1]` and stops the index add folding into the pool address (func_ov004_020b90c0)

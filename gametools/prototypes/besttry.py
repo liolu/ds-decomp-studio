@@ -4,7 +4,8 @@ Run from the game dir.
   besttry.py build                   (re)build build/hunt/besttry.json (incremental: a results.json is re-read only if
                                      its mtime changed; first run on Heroes of Mana: 470 files)
   besttry.py NAME [NAME...]          the 5 best attempts of each name (status, diffs, profile, file)
-  besttry.py profcheck DIR            fix the -profile flag of every DIR/NAME.c|.cpp header against the target
+  besttry.py unsent OUT              seed every non-asm attempt that judged MATCH for a still-unmatched function
+  besttry.py profcheck DIR           fix the -profile flag of every DIR/NAME.c|.cpp header against the target
   besttry.py seed DIR NAMES|@LIST    copy the best attempt of each name to DIR/NAME.c|.cpp (with its profile line),
                                      only where DIR has no file yet or holds a raw m2c draft (no better file there);
                                      --better: also replace a file when a missdb entry ranks first (old -> .prev)
@@ -203,6 +204,23 @@ if __name__ == '__main__':
         a = [x for x in a if x != '--better']
         names = [m for x in a[2:] for m in (open(x[1:], encoding='utf-8').read().split() if x.startswith('@') else [x])]
         seed(a[1], names, better)
+    elif a[0] == 'unsent':
+        # HoM 2026-12-08: func_ov123_02094ad0 judged MATCH in r49 (1.2/sp3 -flag no-opt_propagation) and was never
+        # submitted; 19 other "match" rows were tour1 asm thunks. Seeds every non-asm match row of a still-unmatched
+        # function into OUT, with its measured profile, ready for collect/submit-many.
+        rep = json.load(open('build/eu/report.json'))
+        un = sorted(f['name'] for u in rep['units'] for f in u.get('functions', [])
+                    if f.get('fuzzy_match_percent', 0) < 100 and not f['name'].startswith('_dsd'))
+        best = load(un)
+        names = []
+        for n in un:
+            if best.get(n) and best[n][0][0] == 0:
+                src, _ = _code(best[n][0][3])
+                if re.search(r'^\s*asm\b', src, re.M):
+                    continue
+                names.append(n)
+        print(len(names), 'unsent matches:', ' '.join(names))
+        seed(a[1], names)
     else:
         best = load(a)
         for n in a:

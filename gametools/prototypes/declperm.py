@@ -1,6 +1,7 @@
-"""declperm.py NAME FILE.c [--n 400] [-j 10] [--profile P] : random permutations of the local declaration lines that
+"""declperm.py NAME FILE.c [--n 400] [-j 10] [--profile P] [--subset a,b,c] : random permutations of the local declaration lines that
 follow the `DECL-BEGIN` / `DECL-END` comments in FILE.c (or, without markers, the leading declarations of NAME),
-judged in persistent worker processes (hunt._judge). Writes FILE.best.c when a permutation beats FILE.c.
+judged in persistent worker processes (hunt._judge). The profile defaults to the file's `/* compiler: */` line.
+--subset a,b,c: instead, EVERY order of just those locals' declaration lines (others keep their slots; up to 720). Writes FILE.best.c when a permutation beats FILE.c.
 Why: declaration order of locals = callee-saved register order in mwcc (TnJ func_0203d0d8: xx r4, yy r5, p r6, q r7),
 but NOT for params, nor when temporaries dominate. Technique id: decl-order. Origin: TnJ build/hunt/w/fperm.py (r21)."""
 import os, random, re, sys
@@ -8,6 +9,9 @@ from multiprocessing import Pool
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hunt  # noqa: E402
+
+# a trailing comment after a declaration (`s32 x; /*D*/`): HoM r56 list20 got "0 orders" on such files
+CMT = r'(?:/\*.*?\*/|//.*)?\s*'
 
 
 def split_decls(lines, name):
@@ -19,12 +23,16 @@ def split_decls(lines, name):
     while not lines[i0].rstrip().endswith('{'):
         i0 += 1
     i0 += 1
+    # `u8 mac[6] = {0};` (brace initialiser) cannot become an assignment: leave such lines in place and permute what
+    # follows (HoM r56 list20 func_ov123_020a6144: "0 orders")
+    while i0 < len(lines) and re.match(r'^\s+[A-Za-z_][\w \*]*\[\w*\]\s*=\s*\{[^;]*\}\s*;\s*' + CMT + '$', lines[i0]):
+        i0 += 1
     # initialised locals `T x = E;` (one declarator, no call in the type) -> `T x;` + `x = E;` after the last
     # declaration, in their original order (HoM r55 list21: declperm found "0 orders" on such functions). `lines` is
     # changed in place: every caller builds its variants from it.
     INIT = re.compile(r'^(\s+)((?:const\s+|unsigned\s+|signed\s+|struct\s+)*[A-Za-z_]\w*[\s\*]+)(\w+)\s*=\s*([^;{]+);\s*$')
     k, inits = i0, []
-    while k < len(lines) and (re.match(r'^\s+[A-Za-z_][\w \*\[\]]*(,[\w \*\[\]]+)*;\s*$', lines[k]) or INIT.match(lines[k])):
+    while k < len(lines) and (re.match(r'^\s+[A-Za-z_][\w \*\[\]]*(,[\w \*\[\]]+)*;\s*' + CMT + '$', lines[k]) or INIT.match(lines[k])):
         m = INIT.match(lines[k])
         if m and m.group(2).strip() not in ('return', 'else', 'goto'):
             lines[k] = f'{m.group(1)}{m.group(2).rstrip()} {m.group(3)};'.replace('* ', '*').replace(' *', ' *')
@@ -36,9 +44,9 @@ def split_decls(lines, name):
         lines[k:k] = inits
     j = i0
     decl = []
-    while j < len(lines) and re.match(r'^\s+[A-Za-z_][\w \*\[\]]*(,[\w \*\[\]]+)*;\s*$', lines[j]):
+    while j < len(lines) and re.match(r'^\s+[A-Za-z_][\w \*\[\]]*(,[\w \*\[\]]+)*;\s*' + CMT + '$', lines[j]):
         # `double z, ax;` -> type `double`, names `z`, `ax` (the type is the head of the first part minus its name)
-        parts = lines[j].strip().rstrip(';').split(',')
+        parts = re.sub(CMT + '$', '', lines[j].strip()).strip().rstrip(';').split(',')
         m = re.match(r'^(.*?)([\s\*]+)(\w+(?:\[\w*\])?)$', parts[0].strip())
         ty = m.group(1).strip()
         decl.append(f'    {ty} {m.group(2).strip()}{m.group(3)};')
@@ -59,7 +67,7 @@ def init_decls(lines, name):
     while i0 < len(lines) and not lines[i0].rstrip().endswith('{'):
         i0 += 1
     i0 += 1
-    D = re.compile(r'^\s+(?:const\s+|unsigned\s+|signed\s+|struct\s+|volatile\s+)*[A-Za-z_]\w*[\s\*]+\w+(\[\w*\])?\s*(=\s*[^;{]+)?;\s*$')
+    D = re.compile(r'^\s+(?:const\s+|unsigned\s+|signed\s+|struct\s+|volatile\s+)*[A-Za-z_]\w*[\s\*]+\w+(\[\w*\])?\s*(=\s*[^;{]+)?;\s*' + CMT + '$')
     j = i0
     while j < len(lines) and D.match(lines[j]) and not re.match(r'^\s+(return|goto)\b', lines[j]):
         j += 1
@@ -100,6 +108,30 @@ def variants(src, name, n, seed=1):
     return out
 
 
+def subset_variants(src, name, names):
+    """every order of the declaration lines of `names` only, the other declarations keep their slots (HoM r56
+    list20 setOneMojiChr: declperm's random 40 stopped at 11, the 24 orders of the 4 inner-loop locals gave 4 MATCH).
+    Searches the leading declarations of NAME and every block-scope declaration line in the function."""
+    from itertools import permutations
+    lines = src.split('\n')
+    D = re.compile(r'^\s+(?:const\s+|unsigned\s+|signed\s+|struct\s+|volatile\s+)*[A-Za-z_]\w*[\s\*]+(\w+)(\[\w*\])?\s*(=\s*[^;{]+)?;\s*' + CMT + '$')
+    idx = [i for i, l in enumerate(lines) if D.match(l) and D.match(l).group(1) in names
+           and not re.match(r'^\s+(return|goto)\b', l)]
+    if len(idx) < 2:
+        return []
+    out = []
+    for p in permutations([lines[i] for i in idx]):
+        if list(p) == [lines[i] for i in idx]:
+            continue
+        ls = lines[:]
+        for i, l in zip(idx, p):
+            ls[i] = l
+        out.append('\n'.join(ls))
+        if len(out) >= 720:
+            break
+    return out
+
+
 def score(r):
     if r.get('match'): return 0
     if r.get('status') in ('near', 'size'):
@@ -129,10 +161,19 @@ def main():
     a = sys.argv[1:]
     def opt(k, d):
         return a[a.index(k) + 1] if k in a else d
+    if len(a) < 2 or a[0].startswith('-'):
+        print(__doc__); return
     name, f = a[0], a[1]
     n, j, prof = int(opt('--n', 400)), int(opt('-j', 10)), opt('--profile', None)
-    src = open(f, encoding='utf-8').read()
-    texts = [src] + variants(src, name, n)
+    raw = open(f, encoding='utf-8-sig').read()
+    # the file's `/* compiler: P */` header is its profile (HoM r56 list20: without it declperm judged 1.2/sp3 files on
+    # the default profile, "base 28207")
+    m = re.match(r'\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n', raw)
+    head, src = (raw[:m.end()], raw[m.end():]) if m else ('', raw)
+    if prof is None and m:
+        prof = m.group(1)
+    sub = opt('--subset', None)
+    texts = [src] + (subset_variants(src, name, sub.split(',')) if sub else variants(src, name, n))
     print(len(texts) - 1, 'orders', flush=True)
     with Pool(j, initializer=hunt._init, initargs=(True,)) as pool:
         res = pool.map(job, [(name, t, prof) for t in texts], chunksize=4)
@@ -141,7 +182,7 @@ def main():
     print(f'base {base} best {best[0]} ({len(res)} tried)', flush=True)
     if best[0] < base:
         stem, ext = os.path.splitext(f)  # NAME.cpp -> NAME.best.cpp (was NAME.c.best.c, HoM r56 list7)
-        open(stem + '.best' + ext, 'w', encoding='utf-8').write(best[1])
+        open(stem + '.best' + ext, 'w', encoding='utf-8').write(head + best[1])
         print('wrote', stem + '.best' + ext, flush=True)
 
 
