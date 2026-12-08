@@ -2,7 +2,8 @@
 
   for (i = 0; i < 0x18; i++) { BODY }   ->   { i = 0; do { BODY i++; } while (i < 0x18); }
 
-Only loops whose init sets the tested variable to a literal and whose condition compares it to a literal the init
+Loops whose init sets the tested variable; when the first test is not known to pass (literal init and bound), the
+guarded form `{ i = 0; if (i < n) { do { ... } while (i < n); } }` is written. Literal case: init and condition with a literal the init
 satisfies (`<`, `<=`, `!=`, `>`, `>=`), with a braced body and no `continue` of their own. Variants: each loop alone,
 then all together; judged on the file's profile, the best kept when it beats the file (old -> .prefordo).
 
@@ -65,7 +66,8 @@ def loops(src):
         for a in init.split(','):
             am = re.fullmatch(r'\s*(\w+)\s*=\s*(.+)', a)
             if am and am.group(1) == v: start = _lit(am.group(2))
-        if start is None or bound is None or not OPS[op](start, bound): continue
+        guard = not (start is not None and bound is not None and OPS[op](start, bound))
+        if start is None and not init: continue
         b0 = p1 + 1
         while b0 < len(src) and src[b0].isspace(): b0 += 1
         if b0 >= len(src) or src[b0] != '{': continue
@@ -79,8 +81,13 @@ def loops(src):
         ind = src[src.rfind('\n', 0, m.start()) + 1:m.start()]
         ind = ind if ind.strip() == '' else '    '
         steps = ''.join(f'{ind}    {s.strip()};\n' for s in step.split(',') if s.strip())
-        rep = (f'{{ {init}; do {{{body.rstrip()}\n{steps}{ind}}} while ({cond}); }}' if init
-               else f'do {{{body.rstrip()}\n{steps}{ind}}} while ({cond});')
+        if guard:
+            # first test not known to pass: guard-then-do-while, always equivalent (HoM r57 list8
+            # func_ov123_02093c84: puts the second counter's setup after the guard, 33 -> 22)
+            rep = f'{{ {init}; if ({cond}) {{ do {{{body.rstrip()}\n{steps}{ind}}} while ({cond}); }} }}'
+        else:
+            rep = (f'{{ {init}; do {{{body.rstrip()}\n{steps}{ind}}} while ({cond}); }}' if init
+                   else f'do {{{body.rstrip()}\n{steps}{ind}}} while ({cond});')
         res.append((m.start(), b1 + 1, rep))
     # keep outermost-first, no overlaps handled together: inner loops are converted in a second pass
     return res
