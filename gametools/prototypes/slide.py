@@ -1,4 +1,4 @@
-"""slide.py NAME FILE.c|.cpp [--n 80] | --dir DIR... : move each simple top-level assignment of a local to every other
+"""slide.py NAME FILE.c|.cpp [--n 80] [--budget 80] | --dir DIR... : move each simple top-level assignment of a local to every other
 top-level statement boundary where it still means the same thing, and judge each position on the file's profile.
 
   cl7 = 4;                      the assignment `LOCAL = constant | other local | parameter;` (no call, no memory read)
@@ -12,6 +12,7 @@ found it by sliding the line by hand. Best kept when it beats the file (old -> .
 """
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -84,7 +85,8 @@ def score(r):
     return 10 ** 9
 
 
-def one(name, f, n=80):
+def one(name, f, n=80, budget=80.0):
+    t0 = time.time()
     raw = open(f, encoding='utf-8-sig', errors='replace').read()
     m = re.match(r'\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n', raw)
     prof, src = (m.group(1), raw[m.end():]) if m else (None, raw)
@@ -94,6 +96,8 @@ def one(name, f, n=80):
     a = score(hunt._judge((name, src, prof)))
     best = (a, None, prof)
     for v in vs:
+        if time.time() - t0 > budget:
+            break
         s = score(hunt._judge((name, v, prof)))
         if s < best[0]:
             best = (s, v, prof)
@@ -103,6 +107,8 @@ def one(name, f, n=80):
         # the position can pay off only with another profile (origin: header said -flag no-opt_propagation, the
         # match was -flag no-opt_dead_assignments): every profile of the game, header first
         for v in vs:
+            if time.time() - t0 > budget:  # all profiles x all positions can pass 2 minutes (r59 ov121_020eb3e0)
+                break
             r = hunt._judge((name, (f'/* compiler: {prof} */\n' if prof else '') + v, None))
             s = score(r)
             if s < best[0]:
@@ -124,14 +130,15 @@ if __name__ == '__main__':
         sys.exit(1)
     hunt._init()
     n = int(a[a.index('--n') + 1]) if '--n' in a else 80
+    bud = float(a[a.index('--budget') + 1]) if '--budget' in a else 80.0
     if a[0] == '--dir':
-        for d in [x for x in a[1:] if not x.startswith('--') and not x.isdigit()]:
+        for d in [x for x in a[1:] if not x.startswith('--') and not x.replace('.', '').isdigit()]:
             for f in sorted(list(Path(d).glob('*.c')) + list(Path(d).glob('*.cpp'))):
                 if '.' in f.stem:
                     continue
-                print(one(f.stem, str(f), n), flush=True)
+                print(one(f.stem, str(f), n, bud), flush=True)
     else:
-        print(one(a[0], a[1], n))
+        print(one(a[0], a[1], n, bud))
     import os
     sys.stdout.flush()
     os._exit(0)
