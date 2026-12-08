@@ -29,11 +29,29 @@ def job(a):
         return 10 ** 9, prof
 
 
-def profiles(name, own):
+def sibling_profiles(name, f):
+    """profiles of NAME's matched siblings, from SIBLINGS.txt next to FILE (sibling.py output: `[PROFILE]` at the end
+    of each row under the `NAME (N instructions)` line). HoM r57 list2 func_ov120_020ed920: its 0.98 sibling's
+    `2.0/sp1p5 -O2,p` matched where the tuned flags stalled at 13."""
+    p = Path(f).parent / 'SIBLINGS.txt'
+    if not p.exists():
+        return []
+    out, mine = [], False
+    for l in p.read_text(encoding='utf-8', errors='replace').splitlines():
+        if not l.startswith(' '):
+            mine = l.split(' ')[0] == name
+            continue
+        m = re.search(r'\[([^\]]+)\]\s*$', l)
+        if mine and m and m.group(1) != 'default profile' and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def profiles(name, own, f=None):
     import attemptsweep, besttry
     out = []
     extra = ' '.join(x for x in (own or '').split()[1:] if x != '-profile')
-    for p in list(attemptsweep.PROFILES) + ([own] if own else []):
+    for p in list(attemptsweep.PROFILES) + ([own] if own else []) + (sibling_profiles(name, f) if f else []):
         for q in (p, f'{p.split()[0]} {extra}'.strip() if extra else None):
             if not q:
                 continue
@@ -54,7 +72,7 @@ if __name__ == '__main__':
     raw = open(f, encoding='utf-8-sig').read()
     m = re.match(r'\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n', raw)
     own, src = (m.group(1), raw[m.end():]) if m else (None, raw)
-    profs = profiles(name, own)
+    profs = profiles(name, own, f)
     if own and own not in profs:
         profs.insert(0, own)
     with Pool(j, initializer=hunt._init, initargs=(True,)) as pool:
