@@ -284,7 +284,10 @@ def check(name: str, words: list[str], er, raw: bytes, obj: Path) -> list[str]:
         if not e:
             errs.append("object has no .exception")
         else:
-            if e["data"] != raw:
+            # the linker pads each object's .exception to its alignment (4): a 17-byte table fills 20 bytes
+            al = max(4, e.get("align") or 4)
+            padded = e["data"] + bytes(-len(e["data"]) % al)
+            if e["data"] != raw and padded != raw:
                 errs.append(f".exception differs: obj {e['data'].hex()} table {raw.hex()}")
             if e["relocs"]:
                 errs.append(f".exception has relocations {e['relocs']}: not handled")

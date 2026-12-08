@@ -171,6 +171,21 @@ def profile_padding(unit: dict, section: dict, profnames: dict) -> bool:
     return abs(float(section.get("fuzzy_match_percent", 0)) - expected) < 0.01
 
 
+def exception_padding(section: dict, rom_ok: bool) -> bool:
+    """EXCEPTION PADDING: a C++ function built with -Cpp_exceptions on owns its `.exception` table (prototypes/
+    ehsplit.py), which the original linker padded to 4 bytes (a 17-byte table fills 20). Delinked as the padded
+    range, it links byte-identically (a shorter range leaves a gap that shifts every overlay), while the object only
+    holds the table: objdiff reports 2n/(n+m). With the ROM byte-identical, exactly that ratio for a 1-3 byte pad is
+    accepted -- and nothing else."""
+    if section.get("name") != ".exception" or not rom_ok:
+        return False
+    target = int(section.get("size", 0))
+    if target <= 0 or target % 4:
+        return False
+    pct = float(section.get("fuzzy_match_percent", 0))
+    return any(abs(pct - 200.0 * (target - p) / (2 * target - p)) < 0.01 for p in (1, 2, 3))
+
+
 def changed_files() -> list[str]:
     """Files of the game that differ from the last commit (modified, added, untracked), relative to the game.
 
@@ -249,7 +264,8 @@ def cmd_verify(args):
                 # (rom_ok, not ok: one bad file used to fail every __sinit_ .ctor after it, Spyro 2026-11-16)
                 if s["name"] == ".ctor" and "fuzzy_match_percent" not in s and rom_ok:
                     continue
-                if float(s.get("fuzzy_match_percent", 0)) < 100.0 and not profile_padding(u, s, profnames):
+                if float(s.get("fuzzy_match_percent", 0)) < 100.0 and not profile_padding(u, s, profnames) \
+                        and not exception_padding(s, rom_ok):
                     print(f"FAIL: {u['metadata'].get('source_path')} is marked complete but {s['name']} is "
                           f"{float(s.get('fuzzy_match_percent', 0)):.2f}%")
                     ok = False
