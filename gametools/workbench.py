@@ -419,6 +419,31 @@ def asm_allowed() -> set[str]:
     return {l.split()[0] for l in p.read_text(encoding="utf-8").splitlines() if l.strip() and not l.lstrip().startswith("#")}
 
 
+def struct_mismatch(dt: list, dc: list) -> dict:
+    """`lcs`: target instructions with no partner in the longest common subsequence of the two listings; `regnorm`: the
+    same with every register renamed to R. diffs counts positions, so one moved instruction or one register swap
+    inflates it: QuadAddSub read 64 diffs with regnorm 3 (only 3 instructions really differ, the rest are renames),
+    while variants of func_ov113_020e27ec all read 66 diffs but differed in regnorm (HoM r57 list6, agent helper)."""
+    import difflib
+
+    def clean(L):
+        out = []
+        for x in L:
+            x = re.sub(r"[@;].*", "", x).strip()
+            if not x or x.startswith((".word", "andeq", "rsbseq")):
+                continue
+            out.append(re.sub(r"\b[0-9a-f]{7,8}\b", "A", x))  # branch targets / pool addresses
+        return out
+
+    def mis(a, b):
+        s = difflib.SequenceMatcher(None, a, b, autojunk=False)
+        return len(a) - sum(m.size for m in s.get_matching_blocks())
+
+    rn = lambda L: [re.sub(r"\b(r\d+|sl|fp|ip|lr|sb)\b", "R", x) for x in L]  # noqa: E731
+    t, c = clean(dt), clean(dc)
+    return {"lcs": mis(t, c), "regnorm": mis(rn(t), rn(c))}
+
+
 def judge(name: str, source: str, profile: str | None = None) -> dict:
     f = function(name)
     size, addr = f["size"], f["addr"]
@@ -456,7 +481,9 @@ def judge(name: str, source: str, profile: str | None = None) -> dict:
                     r = {"status": st, "match": bad == 0, "profile": prof, "diffs": bad, "total": n,
                          "size": len(cand), "target_size": size}
                     if bad:
-                        r["diff"] = compact_diff(pc.disasm(target, addr, thumb), pc.disasm(cand, addr, thumb))
+                        dt, dc = pc.disasm(target, addr, thumb), pc.disasm(cand, addr, thumb)
+                        r["diff"] = compact_diff(dt, dc)
+                        r.update(struct_mismatch(dt, dc))
                         if os.environ.get("WB_FULL"):  # both listings, for tools/mdiff.py (structural diff)
                             r["full"] = {"t": pc.disasm(target, addr, thumb), "c": pc.disasm(cand, addr, thumb)}
             if not r["match"]:  # every miss goes to the miss database (replayed on the other functions)

@@ -250,6 +250,14 @@ HoM r57 lists 2-5 (2026-12-08)
   change one branch's layout (`if (m < 0x80) *d = x; else *d = 0;`) (putOneSomeFrame 53 -> 29)
 - **by-value-struct-1.2** an 8-byte struct kept on the stack, global fields reloaded after each store = an inline
   by-value struct return; out-params, arrays and constructors fold into registers (func_ov123_020c8d2c, not matched)
+- **rewrite-raw-draft-first** (r57 list6: both matches, func_ov111_020e2e9c 65 -> 0, func_02006ff8 62 -> 0): a dir
+  file that is still raw m2c (M2C_UNK, wrong strides): rewrite from the asm with typed structs before any lever, then
+  profsweep again (02006ff8 moved from 2.0 -pid to 1.2/sp3: only 1.2 makes the `orreq` if-conversion)
+- **frame-size-struct** `sub sp, #N+4` instead of pushing r3: the first-declared address-taken struct is a word bigger
+- **guard-then-base** a table base loaded after the early-exit guard is the compiler's strength-reduced `tab[i]`: drop
+  the walking pointer local and write `tab[i].field`
+- **regnorm** `workbench.py judge` now also returns `lcs` and `regnorm` (instructions without a partner, with registers
+  renamed): a near miss with small regnorm is a pure allocation problem (declperm/loopvars), a large one is shape
 - **inline-method-hand-expand** C++ inline method (`PVec::push_back`) written out in the caller with its locals at
   function scope fixed an r7/r8 swap (func_ov004_020c20c8 34 -> MATCH)
 Statement / expression shape (HoM r55, 2026-12-06)
