@@ -4,6 +4,7 @@ Run from the game dir.
   besttry.py build                   (re)build build/hunt/besttry.json (incremental: a results.json is re-read only if
                                      its mtime changed; first run on Heroes of Mana: 470 files)
   besttry.py NAME [NAME...]          the 5 best attempts of each name (status, diffs, profile, file)
+  besttry.py judgedir DIR...          judge every NAME.c|.cpp of each DIR on its header profile -> DIR/results.json, then build
   besttry.py unsent OUT              seed every non-asm attempt that judged MATCH for a still-unmatched function
   besttry.py profcheck DIR           fix the -profile flag of every DIR/NAME.c|.cpp header against the target
   besttry.py seed DIR NAMES|@LIST    copy the best attempt of each name to DIR/NAME.c|.cpp (with its profile line),
@@ -181,6 +182,15 @@ def seed(out, names, better=False):
     print(f'{n_ok} seeded in {out}')
 
 
+def _judge_job(j):
+    import hunt
+    f, n, src, p = j
+    try:
+        return hunt._judge((n, src, p))
+    except Exception as e:
+        return {'status': 'compile', 'why': repr(e)}
+
+
 if __name__ == '__main__':
     a = sys.argv[1:]
     if not a:
@@ -204,6 +214,31 @@ if __name__ == '__main__':
         a = [x for x in a if x != '--better']
         names = [m for x in a[2:] for m in (open(x[1:], encoding='utf-8').read().split() if x.startswith('@') else [x])]
         seed(a[1], names, better)
+    elif a[0] == 'judgedir':
+        # HoM 2026-12-08: agent dirs (r56/r57 aK) hold improved files (GetHookAooNo 48 -> 23) but no results.json, so
+        # the index never saw them and the next list maker seeded older, worse files. Judge each NAME.c|.cpp on its
+        # header profile, write DIR/results.json, then rebuild the index.
+        from multiprocessing import Pool
+        import hunt
+        jobs = []
+        for d in a[1:]:
+            for f in sorted(list(Path(d).glob('*.c')) + list(Path(d).glob('*.cpp'))):
+                if '.' in f.stem:
+                    continue
+                raw = f.read_text(encoding='utf-8-sig', errors='replace')
+                m = re.match(r'\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n', raw)
+                jobs.append((str(f), f.stem, raw[m.end():] if m else raw, m.group(1) if m else None))
+        with Pool(6, initializer=hunt._init, initargs=(True,)) as pool:
+            res = pool.map(_judge_job, jobs, chunksize=2)
+        per = {}
+        for (f, n, _, p), r in zip(jobs, res):
+            per.setdefault(str(Path(f).parent), {})[n] = {'status': r.get('status') or ('match' if r.get('match') else 'compile'),
+                                                     'diffs': r.get('diffs'), 'profile': p, 'match': bool(r.get('match'))}
+        for d, v in per.items():
+            (Path(d) / 'results.json').write_text(json.dumps(v, indent=1), encoding='utf-8')
+            print(d, ' '.join(f'{n}:{x["status"]}/{x["diffs"]}' for n, x in sorted(v.items())), flush=True)
+        build()
+        sys.stdout.flush(); os._exit(0)
     elif a[0] == 'unsent':
         # HoM 2026-12-08: func_ov123_02094ad0 judged MATCH in r49 (1.2/sp3 -flag no-opt_propagation) and was never
         # submitted; 19 other "match" rows were tour1 asm thunks. Seeds every non-asm match row of a still-unmatched
