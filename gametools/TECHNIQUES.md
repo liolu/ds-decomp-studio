@@ -141,6 +141,13 @@ Three levels:
   with fewer arguments than the matched sources declare for that callee (build/hunt/arity.json) or than the target
   leaves set in r0-r3 before the `bl` (a register whose last write is not read again = argument). 2026-12-08 sweep of
   the r56/r57 near misses: ~150 flags, noisy (`f()` K&R declarations, constructors), the 'both clues' ones are best
+- **for-to-dowhile** `prototypes/fordo.py NAME FILE | --dir DIR...` (proto_run) (HoM r57 list1: OnStartcul2ninja,
+  OnStartcul4onlyWater MATCH; the tool alone takes the 4onlyWater seed from a size miss to MATCH): under
+  `-flag no-opt_propagation` a counted `for` keeps its entry test (+2 instructions per loop); loops with a literal
+  init that passes its literal bound become `{ i = 0; do { ... i++; } while (i < K); }`, each alone and all together
+- **profile-sweep-one** `prototypes/profsweep.py NAME FILE [-j 6]` (~3-60 s): one .c/.cpp on ~20 profiles (attemptsweep
+  list + the file's own flags, -profile fitted to the target), rewrites the header when one wins. Found OnStartcul2
+  (r57 list1, 14 diffs -> MATCH on `-flag no-opt_propagation`, no code change); fj does not judge .cpp files
 - **besttry-unsent** `prototypes/besttry.py unsent OUT` (HoM 2026-12-08: func_ov123_02094ad0 judged MATCH in r49 with
   `1.2/sp3 -flag no-opt_propagation`, never submitted): seed every non-asm attempt that judged MATCH for a function that
   is still unmatched; run it before each submit batch

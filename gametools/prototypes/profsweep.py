@@ -1,0 +1,70 @@
+"""profsweep.py NAME FILE.c|.cpp [-j 6] : judge ONE file on every usual profile (attemptsweep.PROFILES, each base version
+also with the file's own extra flags), `-profile` added or dropped to fit the target (besttry.fix_profile).
+Prints the scores best first; when one beats the file's own profile, rewrites the header (old -> FILE.preprof).
+Under 2 minutes for one file at -j 6, so agents may run it.
+
+Why: fj.py only judges .c files and its profile order follows the last winner. HoM r56 list23 func_ov004_020ca768:
+after the C -> C++ rewrite (real virtual calls) the best profile moved from `2.0/sp1p5 -flag no-opt_common_subs` to
+1.2/sp4 (30 -> 29); the agent found it by hand. Technique id: profile-sweep-one."""
+import os, re, sys
+from multiprocessing import Pool
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hunt  # noqa: E402
+
+
+def score(r):
+    if r.get('match'): return 0
+    if r.get('status') in ('near', 'size'):
+        return (r.get('diffs') or 0) + 1000 * abs((r.get('size') or 0) - (r.get('target_size') or 0)) + 1
+    return 10 ** 9
+
+
+def job(a):
+    name, src, prof = a
+    try:
+        return score(hunt._judge((name, src, prof))), prof
+    except Exception:
+        return 10 ** 9, prof
+
+
+def profiles(name, own):
+    import attemptsweep, besttry
+    out = []
+    extra = ' '.join(x for x in (own or '').split()[1:] if x != '-profile')
+    for p in list(attemptsweep.PROFILES) + ([own] if own else []):
+        for q in (p, f'{p.split()[0]} {extra}'.strip() if extra else None):
+            if not q:
+                continue
+            q, _ = besttry.fix_profile(name, q)
+            if q not in out:
+                out.append(q)
+    if own and '-thumb' in own.split():
+        out = [own] + [p + ' -thumb' for p in out if p.startswith('1.2/') and '-thumb' not in p]
+    return out
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if len(a) < 2:
+        print(__doc__); sys.exit(1)
+    name, f = a[0], a[1]
+    j = int(a[a.index('-j') + 1]) if '-j' in a else 6
+    raw = open(f, encoding='utf-8-sig').read()
+    m = re.match(r'\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n', raw)
+    own, src = (m.group(1), raw[m.end():]) if m else (None, raw)
+    profs = profiles(name, own)
+    if own and own not in profs:
+        profs.insert(0, own)
+    with Pool(j, initializer=hunt._init, initargs=(True,)) as pool:
+        res = pool.map(job, [(name, src, p) for p in profs])
+    base = dict((p, s) for s, p in res).get(own)
+    for s, p in sorted(res):
+        print(f'{"MATCH" if s == 0 else s:>10}  {p}{"   <- file" if p == own else ""}', flush=True)
+    s, p = min(res)
+    if base is not None and s < base:
+        Path(f).replace(f + '.preprof')
+        open(f, 'w', encoding='utf-8', newline='\n').write(f'/* compiler: {p} */\n' + src)
+        print(f'header -> {p} ({base} -> {s})', flush=True)
+    sys.stdout.flush(); os._exit(0)
