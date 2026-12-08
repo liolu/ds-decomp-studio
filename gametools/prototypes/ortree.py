@@ -1,4 +1,4 @@
-"""ortree.py NAME FILE.c|.cpp [--line N] [--budget 80] [--ops |+^] : for each single-line `LHS = a | b | c ...;`
+"""ortree.py NAME FILE.c|.cpp [--line N] [--budget 80] [--ops |+^] [--skip N] : for each single-line `LHS = a | b | c ...;`
 (3 to 5 operands of one associative operator, inner bracketed sub-chains kept whole or opened), judge every operand order and every bracketing, nearest
 to the original first, on the file's header profile; keep the best (old file -> .preortree).
 
@@ -154,7 +154,7 @@ def candidates(src: str, ops_chars: str, only=None):
                 break
 
 
-def one(name, f, only=None, budget=80.0, ops='|+^'):
+def one(name, f, only=None, budget=80.0, ops='|+^', skip=0):
     t0 = time.time()
     raw = open(f, encoding='utf-8-sig', errors='replace').read()
     m = re.match(r'\s*/\*\s*compiler:\s*(.*?)\s*\*/[ \t]*\n', raw)
@@ -165,11 +165,15 @@ def one(name, f, only=None, budget=80.0, ops='|+^'):
     if not cs:
         return f'{name}: no chain of 3-6 operands'
     a = score(hunt._judge((name, src, prof)))
-    best, tried = (a, None), 0
+    best, tried, idx, stopped = (a, None), 0, 0, False
     lines = src.split('\n')
     for i, ind, lhs, op, parts in cs:
         for t in shapes(parts, op):
+            idx += 1
+            if idx <= skip:  # --skip: resume a run that hit its budget (HoM r59 list18: 186 of ~600 shapes)
+                continue
             if time.time() - t0 > budget:
+                stopped = True
                 break
             v = '\n'.join(lines[:i] + [f'{ind}{lhs} = {t};'] + lines[i + 1:])
             tried += 1
@@ -178,15 +182,17 @@ def one(name, f, only=None, budget=80.0, ops='|+^'):
                 best = (s, v)
                 if s == 0:
                     break
-        if best[0] == 0:
+        if best[0] == 0 or stopped:
             break
         if best[1] is not None:  # later chains start from the best so far
             lines = best[1].split('\n')
     if best[1] is not None:
         Path(f).replace(f + '.preortree')
         open(f, 'w', encoding='utf-8', newline='\n').write((f'/* compiler: {prof} */\n' if prof else '') + best[1])
-        return f'{name}: {"MATCH" if best[0] == 0 else "BETTER"} {a} -> {best[0]} ({tried} shapes, {len(cs)} chains)'
-    return f'{name}: {a} kept old ({tried} shapes, {len(cs)} chains)'
+        more = f'; budget hit: rerun with --skip {idx - 1}' if stopped else ''
+        return f'{name}: {"MATCH" if best[0] == 0 else "BETTER"} {a} -> {best[0]} ({tried} shapes, {len(cs)} chains{more})'
+    more = f'; budget hit: rerun with --skip {idx - 1}' if stopped else ''
+    return f'{name}: {a} kept old ({tried} shapes, {len(cs)} chains{more})'
 
 
 if __name__ == '__main__':
@@ -198,7 +204,8 @@ if __name__ == '__main__':
     ln = int(a[a.index('--line') + 1]) if '--line' in a else None
     bud = float(a[a.index('--budget') + 1]) if '--budget' in a else 80.0
     ops = a[a.index('--ops') + 1] if '--ops' in a else '|+^'
-    print(one(a[0], a[1], ln, bud, ops), flush=True)
+    sk = int(a[a.index('--skip') + 1]) if '--skip' in a else 0
+    print(one(a[0], a[1], ln, bud, ops, sk), flush=True)
     import os
     sys.stdout.flush()
     os._exit(0)
