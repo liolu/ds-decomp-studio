@@ -238,6 +238,18 @@ HoM r56 list22 (2026-12-08)
   (+8/+12 = two dummies first) and `extern "C"` fixed it; other VX stream readers in ov110/ov111 are candidates
 - **pool-dup-addend** a target pool holding the same address twice: an access through another symbol with a negative
   index (`data_ov105_020d0904[-2]` = `data_0900`) makes its own pool word (r56 list20 func_ov105_020d04a4, still 1 word)
+HoM r57 lists 2-5 (2026-12-08)
+- **chain-assign** `a.h112 = a.h110 = 0;` when the target makes a constant early and the other registers shift around
+  it (func_ov119_020ecb24 44 -> 4); chain order = reverse of the target's store order (relcheck catches a wrong one)
+- **assign-in-call-arg** `f(0, g.x = h(), n)`: the field address is loaded after the call (func_ov119_020ecb24 4 -> 0)
+- **index-cast-1.2** `in[(u32)(i + 13)]` gives `add rX, i, #K; ldrb [base, rX]` instead of a folded `(base+i)[K]`;
+  `x = x ^ y` instead of `x ^= y` keeps a constant-index address from being hoisted (func_ov123_02093e68 45 -> 0)
+- **separate-loop-locals** two inner loops whose counter/pointer registers are swapped: own locals for the second loop,
+  increments in the target's order `e++, j++` (func_ov112_020e8330 42 -> 17)
+- **head-merge** two branches that start with the same loop setup get merged and hoisted above the `if` (size miss):
+  change one branch's layout (`if (m < 0x80) *d = x; else *d = 0;`) (putOneSomeFrame 53 -> 29)
+- **by-value-struct-1.2** an 8-byte struct kept on the stack, global fields reloaded after each store = an inline
+  by-value struct return; out-params, arrays and constructors fold into registers (func_ov123_020c8d2c, not matched)
 - **inline-method-hand-expand** C++ inline method (`PVec::push_back`) written out in the caller with its locals at
   function scope fixed an r7/r8 swap (func_ov004_020c20c8 34 -> MATCH)
 Statement / expression shape (HoM r55, 2026-12-06)

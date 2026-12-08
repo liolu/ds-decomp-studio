@@ -1,4 +1,4 @@
-"""loopvars.py NAME FILE.c [-p PROFILE] [--limit N] [-j J] : which local counts each loop, judged for every choice.
+"""loopvars.py NAME FILE.c [-p PROFILE] [--limit N] [-j J] [--budget SECONDS=100] : which local counts each loop, judged for every choice.
 
 mwcc 2.0 colours registers per variable, not per loop: whether two loops share a counter, or a loop gets its own
 fresh one, changes the registers of everything around it, where declaration order does not. HoM r56 (2026-12-07)
@@ -116,10 +116,15 @@ def variants(src, name, limit=150, seed=1):
 
     # by number of loops changed: every single change, then every pair, then every triple... (the HoM fixes changed
     # 1-3 loops), random past that
+    # capped by attempts and time: when most choices are refused (apply -> None) the output never reaches `limit` and
+    # the pairs/triples of 8 loops x 15 locals are millions (HoM r57 list3 GetBoxSize4fly hung here)
+    import time
+    t0, tries = time.time(), 0
     for n in range(1, len(L) + 1):
         for ks in itertools.combinations(range(len(L)), n):
             for picks in itertools.product(*[cands[k][1:] for k in ks]):
-                if len(out) >= limit: return out
+                tries += 1
+                if len(out) >= limit or tries > 40 * limit or time.time() - t0 > 20: return out
                 ch = [None] * len(L)
                 for k, c in zip(ks, picks): ch[k] = c
                 add(ch)
@@ -165,10 +170,18 @@ if __name__ == '__main__':
     print(f'{name}: {len(loops(src[sp[1]:sp[2] - 1])) if sp else 0} loops, {len(vs)} variants', flush=True)
     if not vs:
         sys.exit(0)
+    # --budget S (default 100): stop judging after S seconds and keep what was judged, so agents stay under their
+    # 2-minute command limit (HoM r57 list3 GetBoxSize4fly: 12+ loops, killed with no output)
+    import time
+    t0, budget, res = time.time(), float(opt('--budget', 100)), []
     with Pool(int(opt('-j', 6)), initializer=hunt._init, initargs=(True,)) as pool:
-        res = pool.map(job, [(name, t, prof) for t in [src] + vs], chunksize=2)
+        for r in pool.imap(job, [(name, t, prof) for t in [src] + vs], chunksize=2):
+            res.append(r)
+            if r[0] == 0 or time.time() - t0 > budget:
+                break
+        pool.terminate()
     base, best = res[0][0], min(res, key=lambda r: r[0])
-    print(f'base {base} best {best[0]}' + (' MATCH' if best[0] == 0 else ''), flush=True)
+    print(f'base {base} best {best[0]} ({len(res) - 1}/{len(vs)} judged)' + (' MATCH' if best[0] == 0 else ''), flush=True)
     if best[0] < base:
         stem, ext = os.path.splitext(f)
         open(stem + '.lv' + ext, 'w', encoding='utf-8', newline='\n').write(
