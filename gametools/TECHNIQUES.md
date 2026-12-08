@@ -152,6 +152,12 @@ Three levels:
   list + the file's own flags, -profile fitted to the target), rewrites the header when one wins; also tries the profiles in SIBLINGS.txt next to FILE. Sweep of ~170 HoM near
   misses: 0 match, 6 closer. Found OnStartcul2
   (r57 list1, 14 diffs -> MATCH on `-flag no-opt_propagation`, no code change); fj does not judge .cpp files
+- **store-both-branches tool** `prototypes/sinkarms.py NAME FILE | --dir DIR...` (proto_run) (HoM r58 list2
+  func_ov121_020ec130: `cmp` scheduled before the loop's `add dst`; `dst += 0x20;` copied to the end of both arms of the
+  last if/else = MATCH; the tool alone does it from the 3-diff file): 1-2 simple statements after an if/else moved
+  into both arms, each candidate judged
+- **cpp-eh-submit** submit-many tries `-Cpp_exceptions on` files alone after the rest (they break every group they are
+  in: their .exceptix/.exception entries are already in the data files)
 - **besttry-unsent** `prototypes/besttry.py unsent OUT` (HoM 2026-12-08: func_ov123_02094ad0 judged MATCH in r49 with
   `1.2/sp3 -flag no-opt_propagation`, never submitted): seed every non-asm attempt that judged MATCH for a function that
   is still unmatched; run it before each submit batch
@@ -264,6 +270,9 @@ HoM r57 lists 2-5 (2026-12-08)
   0x0202f4xx-0x0202f7xx is libsupc++'s array new: `__cxa_vec_ctor`, `__cxa_vec_new`, `__cxa_vec_cleanup`
   (func_0202f538), operator new[]/delete[] (func_0202f470 / f49c); write them from the Itanium ABI semantics with
   try/catch, for-header `p += size, n--` (counter decremented last). Same family: f744, f580, f7d4
+- **pressure-mode** (r57 OAM family, Frida schedtrace + pr.py): a loop body that starts with more than 14 live values
+  is scheduled in register-pressure mode, which ignores critical-path heights (increment first, dependent loads late);
+  no statement order fixes that: cut the live values entering the block (shared global pointer, fewer pool addresses)
 - **inline-method-hand-expand** C++ inline method (`PVec::push_back`) written out in the caller with its locals at
   function scope fixed an r7/r8 swap (func_ov004_020c20c8 34 -> MATCH)
 Statement / expression shape (HoM r55, 2026-12-06)

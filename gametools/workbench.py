@@ -726,8 +726,15 @@ def cmd_submit_many(a) -> None:
         half = len(group) // 2
         return solve(group[:half]) + solve(group[half:])
 
+    # `-Cpp_exceptions on` files emit their own .exceptix / .exception entries, which the data files already hold: they
+    # break every group they are in, and find_culprits then blames the data files, not them (HoM r57 batch 2: two such
+    # files turned one build into nine). Each is tried alone, after the rest.
+    eh = [it for it in items if "-Cpp_exceptions on" in it[2].split("\n", 1)[0]]
+    items_plain = [it for it in items if it not in eh]
     with pipeline_lock("workbench"):
-        kept = solve(items)
+        kept = solve(items_plain)
+        for it in eh:
+            kept += solve([it])
         pend = load_pending()
         for (mod, f, src), path in kept:
             pend.append({"name": f["name"], "file": path.relative_to(ROOT).as_posix(), "who": a.who,
