@@ -1,10 +1,10 @@
-"""declperm.py NAME FILE.c [--n 400] [-j 10] [--profile P] [--subset a,b,c] : random permutations of the local declaration lines that
+"""declperm.py NAME FILE.c [--n 400] [-j 10] [--profile P] [--subset a,b,c] [--repeat K [--budget 100]] : random permutations of the local declaration lines that
 follow the `DECL-BEGIN` / `DECL-END` comments in FILE.c (or, without markers, the leading declarations of NAME),
 judged in persistent worker processes (hunt._judge). The profile defaults to the file's `/* compiler: */` line.
 --subset a,b,c: instead, EVERY order of just those locals' declaration lines (others keep their slots; up to 720). Writes FILE.best.c when a permutation beats FILE.c.
 Why: declaration order of locals = callee-saved register order in mwcc (TnJ func_0203d0d8: xx r4, yy r5, p r6, q r7),
 but NOT for params, nor when temporaries dominate. Technique id: decl-order. Origin: TnJ build/hunt/w/fperm.py (r21)."""
-import os, random, re, sys
+import os, random, re, sys, time
 from multiprocessing import Pool
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -173,13 +173,25 @@ def main():
     if prof is None and m:
         prof = m.group(1)
     sub = opt('--subset', None)
-    texts = [src] + (subset_variants(src, name, sub.split(',')) if sub else variants(src, name, n))
-    print(len(texts) - 1, 'orders', flush=True)
+    # --repeat K: start each pass again from the best order so far, until a pass gains nothing, K passes or --budget
+    # seconds (HoM r59 list7 func_ov112_020e6940: three passes by hand 88 -> 56 -> 43 -> 32). Technique id: decl-order.
+    rep, budget, t0 = int(opt('--repeat', 1)), float(opt('--budget', 100)), time.time()
+    base, best, cur = None, None, src
     with Pool(j, initializer=hunt._init, initargs=(True,)) as pool:
-        res = pool.map(job, [(name, t, prof) for t in texts], chunksize=4)
-    base = res[0][0]
-    best = min(res, key=lambda r: r[0])
-    print(f'base {base} best {best[0]} ({len(res)} tried)', flush=True)
+        for p in range(rep):
+            texts = [cur] + (subset_variants(cur, name, sub.split(',')) if sub else variants(cur, name, n))
+            print(len(texts) - 1, 'orders', flush=True)
+            res = pool.map(job, [(name, t, prof) for t in texts], chunksize=4)
+            if base is None:
+                base, best = res[0][0], res[0]
+            pb = min(res, key=lambda r: r[0])
+            print(f'pass {p + 1}: start {res[0][0]} best {pb[0]} ({len(res)} tried)', flush=True)
+            if pb[0] >= best[0]:
+                break
+            best, cur = pb, pb[1]
+            if best[0] == 0 or time.time() - t0 > budget:
+                break
+    print(f'base {base} best {best[0]}', flush=True)
     if best[0] < base:
         stem, ext = os.path.splitext(f)  # NAME.cpp -> NAME.best.cpp (was NAME.c.best.c, HoM r56 list7)
         open(stem + '.best' + ext, 'w', encoding='utf-8').write(head + best[1])
