@@ -145,7 +145,9 @@ Three levels:
   OnStartcul4onlyWater MATCH; the tool alone takes the 4onlyWater seed from a size miss to MATCH): under
   `-flag no-opt_propagation` a counted `for` keeps its entry test (+2 instructions per loop); loops with a literal
   init that passes its literal bound become `{ i = 0; do { ... i++; } while (i < K); }`, each alone and all together;
-  sweep of 29 other HoM near misses (2026-12-08): 0 better, so use it on no-opt_propagation size misses only
+  sweep of 29 other HoM near misses (2026-12-08): 0 better, so use it on no-opt_propagation size misses only.
+  Loops whose first test may fail get the guarded form `{ i = 0; if (i < n) { do ... while (i < n); } }` (r57 list8
+  func_ov123_02093c84 33 -> 22 by hand); sweep of 68 files: 0 better
 - **profile-sweep-one** `prototypes/profsweep.py NAME FILE [-j 6]` (~3-60 s): one .c/.cpp on ~20 profiles (attemptsweep
   list + the file's own flags, -profile fitted to the target), rewrites the header when one wins; also tries the profiles in SIBLINGS.txt next to FILE. Sweep of ~170 HoM near
   misses: 0 match, 6 closer. Found OnStartcul2
@@ -258,6 +260,10 @@ HoM r57 lists 2-5 (2026-12-08)
   the walking pointer local and write `tab[i].field`
 - **regnorm** `workbench.py judge` now also returns `lcs` and `regnorm` (instructions without a partner, with registers
   renamed): a near miss with small regnorm is a pure allocation problem (declperm/loopvars), a large one is shape
+- **cxa-vec-abi** (r57 list9, func_0202f64c / func_0202f594 MATCH on `2.0/sp1p5 -Cpp_exceptions on`): HoM main
+  0x0202f4xx-0x0202f7xx is libsupc++'s array new: `__cxa_vec_ctor`, `__cxa_vec_new`, `__cxa_vec_cleanup`
+  (func_0202f538), operator new[]/delete[] (func_0202f470 / f49c); write them from the Itanium ABI semantics with
+  try/catch, for-header `p += size, n--` (counter decremented last). Same family: f744, f580, f7d4
 - **inline-method-hand-expand** C++ inline method (`PVec::push_back`) written out in the caller with its locals at
   function scope fixed an r7/r8 swap (func_ov004_020c20c8 34 -> MATCH)
 Statement / expression shape (HoM r55, 2026-12-06)
