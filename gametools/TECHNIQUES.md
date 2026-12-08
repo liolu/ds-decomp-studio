@@ -236,8 +236,13 @@ Three levels:
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
 HoM r58 lists 13-15 (2026-12-08)
-- **const-local-early** under `no-opt_propagation` where a const local is assigned relative to the nearest earlier
-  call decides where its `mov rX,#K` lands: move the assignment across that call (func_ov119_020f1680 3 -> 0)
+- **const-local-early** `prototypes/slide.py NAME FILE | --dir DIR...`: where a const local is assigned relative to
+  the nearest call decides where its `mov rX,#K` lands. slide moves each `local = const|local;` to every top-level
+  boundary it can legally reach, judged on the header profile, then on every profile (func_ov119_020f1680: the
+  match needed `-flag no-opt_dead_assignments`, not the header's no-opt_propagation; 4 -> 0 in 9 s)
+- **radump-order** (r58 list16, func_0200273c 40 -> 0): the first-declared local gets the highest vreg index and the
+  lowest callee-saved register; compiler temps (an induction `j*2`, a CSE'd load) get indices below every local.
+  When the target colours a local after such temps, name them as locals, then `declperm --subset` over them
 - **int-cast-rmw** a load the target keeps after a store to another global: write the store as a word RMW through
   a cast (`*(u32 *)((u8 *)g + off) |= bit`) (func_ov121_020f3294 25 -> 23)
 - **eh-data-string** ehsplit now takes a table pointing into the object's .data (throw spec string): func_0202f470
