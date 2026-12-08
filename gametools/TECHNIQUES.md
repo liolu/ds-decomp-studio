@@ -257,6 +257,13 @@ HoM r58 lists 13-15 (2026-12-08)
   when the target has the pattern. -O1 also keeps it but breaks the rest (no strhhi, no cmpne chains)
 - **thumb-arm7tdmi** an ov123 Thumb miss whose epilogue is `pop {r3}; bx r3`: `1.2/sp3 -proc arm7tdmi -thumb` first
   (func_ov123_020a7de4 264 -> 0 after a clean rewrite with one shared `fail:` label)
+- **oam-getters** (struct-offset alias) when an OAM routine's counter and OAM table globals are offsets inside one
+  struct (pool words base+0xab0), declare that struct and use pointer locals `tbl = g.oam; cn = &g.c;`: stores may
+  alias, so the counter is reloaded every pass like the target (separate externs keep it in a register).
+  func_ov117_020e5510 125 -> 70 (-> 54 with `Attr *at = &tbl[k].a` bitfields read through the pointer, low bit first),
+  r59 list16; same loop in ov119_020ebc54, ov112_020e3e44, ov122_0205507c
+- **param-copy-local** a stack parameter copied to a local (`py = p5`): try `u32` before `volatile`: it keeps its own
+  slot without moving the reads (CheckOneYOKOlineNinja 14 -> 8, r59 list14)
 - **bitfield-position** a counter read as `<< 8 >> 24` where the target does `<< 24 >> 24` = the field is the low byte:
   fix the struct layout first (func_ov120_020ec2c8, ov116/117 `Cn{v:8; r:24}`)
 - **radump-order** (r58 list16, func_0200273c 40 -> 0): the first-declared local gets the highest vreg index and the
