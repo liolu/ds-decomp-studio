@@ -246,6 +246,10 @@ HoM r58 lists 13-15 (2026-12-08)
   which picks the registers and the orr order. ortree judges every operand order x bracketing of each 3-5 operand
   chain (inner bracketed sub-chains kept whole or opened), nearest first. Pair with a local assigned just before
   the store (`lo = e->h.lo;` before `ob->w0 = ...`: OAM family func_ov113/114/115/116/117/121, 52 -> 20, r59)
+- **memcpy-small (finder)** `prototypes/memcpyhint.py NAME... | --all`: finds in the target the byte copies mwcc
+  emits for `__memcpy(d, s, N)`: unrolled ldrb/strb at consecutive source offsets, and `[rX],#1` pair loops with
+  their count + tail byte (`6*2+1 = 13`). r59 list6: func_ov123_0208e11c (82 -> 0, 13 + 8 + 4 bytes) and
+  func_ov123_0208cbd8 (88 -> 0, `__memcpy(&b->buf[b->len], &sw, 2)`), both 1.2/sp3
 - **bitfield-position** a counter read as `<< 8 >> 24` where the target does `<< 24 >> 24` = the field is the low byte:
   fix the struct layout first (func_ov120_020ec2c8, ov116/117 `Cn{v:8; r:24}`)
 - **radump-order** (r58 list16, func_0200273c 40 -> 0): the first-declared local gets the highest vreg index and the
