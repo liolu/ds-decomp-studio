@@ -25,6 +25,10 @@ Three levels:
 - **hunt-battery** `hunt.py try/sweep`: decl-swap, stmt-swap, if-invert, param-volatile, byteptr, call-temp, unfold, ptr-u8, extern-u8, shift-div, cmp-hoist, pad-param, loop forms, vcall-this2, **ucmp** (`bcc` where we get `blt` = `(u32)i < K`; Sims 2 0207bb64/0205df2c), **sub-s64** (`subs rX; cmp rX,..` where we get `sub` = `(s32)((s64)a - b)`, the dead sbc is dropped; Sims 2 020778ac/020659cc), **byte-struct-copy** by hand (paired ldrb/ldrb/strb/strb = `*(struct{u8 a,b,c,d}*)dst = *(..*)src`, Sims 2 0205ddfc) (orchestrator only: writes the ledger)
 - **typed-struct** `structxfer.py list|sweep [--min 0.6]`: techtag `try:typed-struct` targets get the C file of a matched member of their shape/skeleton family (any game, written with typed structs), calls/pool symbols renamed by position, 2nd variant with differing immediates remapped (offsets, pad sizes); proto_run too
 - **siblings** `hunt.py sibs NAME`, `sibmatch.py`, `clone_match.py`: transplant a match to same-shape functions
+- **clone-modules** `clone_match.py --modules all|ovNNN,... --emit-dir DIR`: clone_match only ever searched the main
+  module; overlays and the ITCM had never been cloned (HoM 2026-12-08: func_ov004_020bb518 had a 1.00 matched twin in
+  ov004 and went through 5 AI rounds). Each module is searched with every other module of the game as sources; the
+  matches are written to DIR (compiler header first) for `workbench.py submit-many`
 - **donor** `donor_match.py`: reuse C from external decomps (donors.py index)
 - **missdb-replay** `missdb.py replay`: every recorded miss replayed by fingerprint on all games
 - **tech-tags** `techtag.py build|show|find|todo|stats` (Studio tab "Tags", job techtag): every function of every game tagged with its families (same shape / same skeleton across games), asm needs (feat:), techniques seen in matched C (tech:) and techniques to try (try:) from its matched relatives; `techtag.py todo GAME` = best hint first
@@ -231,6 +235,11 @@ Three levels:
 - **proto:pragsweep** / **pragma-profile** `pragsweep.py` - every pragma name read out of mwccarm.exe (77 for 2.0/sp1p5) on/off x -O levels, keeps those that change the code, then pairs. A source `#pragma` of the original = a `-pragma` profile in compilers.txt (TnJ: `opt_propagation off` solved 6 functions, `opt_dead_assignments off`+`opt_propagation off` kept an empty loop, CTRDGi -O2+propagation off)
 
 ## Manual techniques (no script yet - turn into a prototype when reused)
+HoM r58 list5 (2026-12-08)
+- **copy-1.00-sibling** a sibling at 1.00 in SIBLINGS.txt: copy its source word for word, rename name/callees/data
+  (func_ov004_020bb518 from bbe18). Now done without AI by clone-modules
+- **noreturn-ending** a function that ends in a call that never returns: `while (1) { f(); }` and `f(); while (1) {}`
+  give different branch targets; the final `b` target is not flagged by the diff, so try both
 HoM r56 list22 (2026-12-08)
 - **struct-pad-shift** every load/store past some offset differs by the same constant (4): a padding array of the struct
   has the wrong size (changeMoveAction `padc[0x10]` -> `[0xc]`, 38 -> 9), check the layout before registers

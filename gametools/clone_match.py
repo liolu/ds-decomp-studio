@@ -593,9 +593,10 @@ def search(img: Image, others: list[Image], only_sources: set[str] | None, jobs:
         for n, (e, t) in shape_of.items():
             if n in done or not unique_stem_ok(n, stems):
                 continue
-            cands = [(im, s, "dup" if im is img else "game") for im, s in ex.get(e, []) if (im, s) in sources]
+            # another module of this game (an overlay twin of an overlay function) counts as "here"
+            cands = [(im, s, "dup" if im.root == img.root else "game") for im, s in ex.get(e, []) if (im, s) in sources]
             cands += [(im, s, "template") for im, s in tp.get(t, [])
-                      if im is img and (im, s) in sources and (im, s, "dup") not in [(c[0], c[1], c[2]) for c in cands]]
+                      if im.root == img.root and (im, s) in sources and (im, s, "dup") not in [(c[0], c[1], c[2]) for c in cands]]
             cands = [c for c in cands if (n, c[0].root.name, c[1]) not in tried][:3]
             if cands:
                 todo.append((n, cands))
@@ -618,7 +619,7 @@ def search(img: Image, others: list[Image], only_sources: set[str] | None, jobs:
                 profile = im.profile(path)
                 for cand in (c for v in or_variants(rename(base, names), nums) for c in with_constants(v, nums)):
                     if not check(img, n, cand, profile):
-                        return n, cand, kind, f"{im.root.name}:{s}" if im is not img else s, profile
+                        return n, cand, kind, f"{im.root.name}:{s}" if im.root != img.root else s, profile
             return None
 
         new = []
@@ -777,6 +778,37 @@ def commit(names: list[str], push: bool, msg: str | None = None) -> None:
         print("pushed" if pushed else f"push failed: {err}")
 
 
+def by_modules(args) -> None:
+    """Clone inside every module, not only the main one: overlay functions were never searched before (2026-12-08,
+    HoM: func_ov004_020bb518 had a 1.00 matched twin in ov004 and went through 5 AI rounds)."""
+    from missdb import modules
+    mods = modules() if args.modules == "all" else [m.strip() for m in args.modules.split(",") if m.strip()]
+    imgs = {}
+    for m in modules():
+        try:
+            imgs[m] = Image(ROOT, m)
+        except (OSError, StopIteration, IndexError) as e:
+            print(f"{m}: skipped ({e})")
+    games = other_images({g.strip() for g in (args.only_games or "").split(",") if g.strip()} or None)         if args.other_games else []
+    out = args.emit_dir or (WORK / "modules")
+    out.mkdir(parents=True, exist_ok=True)
+    total = 0
+    for m in mods:
+        if m not in imgs:
+            continue
+        img = imgs[m]
+        others = [im for k, im in imgs.items() if k != m] + games
+        found = search(img, others, None, args.j, log=lambda t, m=m: print(f"{m}: {t}"),
+                       targets=set(args.names.split(",")) if args.names else None)
+        for n, s, _a, src, kind, frm in found:
+            if not src.startswith(am.MARKER):
+                src = f"{am.MARKER}{img.default_cc} */\n" + src
+            (out / f"{n}{'.cpp' if am.is_cpp_source(src) else '.c'}").write_text(src, encoding="utf-8")
+            print(f"  {m} {n} <- {frm} ({kind}, {s} bytes)")
+        total += len(found)
+    print(f"{total} matches written to {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true", help="only write build/clone/families.json")
@@ -792,8 +824,14 @@ def main():
     ap.add_argument("--push", action="store_true", help="with --commit: push when the game has a remote")
     ap.add_argument("--emit", type=Path, help="change nothing: write the matches found to this JSON file "
                                               "([name, size, addr, source]...) for a caller that integrates them")
+    ap.add_argument("--modules", help="all, or ovNNN,itcm,...: search these modules (each with every other module "
+                                      "of the game as sources) and write the matches to --emit-dir; integration "
+                                      "is left to the caller (workbench submit-many handles overlays)")
+    ap.add_argument("--emit-dir", type=Path, help="with --modules: one NAME.c/.cpp per match, compiler header first")
     args = ap.parse_args()
 
+    if args.modules:
+        return by_modules(args)
     img = Image(ROOT)
     only = {g.strip() for g in (args.only_games or "").split(",") if g.strip()} or None
     others = other_images(only) if args.other_games or args.list else []
