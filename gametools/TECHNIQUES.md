@@ -545,6 +545,7 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **hoist-field-read** right size but only r0-r3 diffs = a load-order problem, not a declaration-order one: read the field into a local before the block (`flag = obj->we0;` then `flag & 2`, `flag & 0x10`); declperm can't fix it (MoveActionsObj last 59 diffs)
 - **thumb-O1-div** Thumb mwcc 1.2 target calls `_s32_div_f` for a loop-invariant `/` `%` INSIDE the loop: the default level always hoists it (volatile, &x, static const divisor... fail); `-O1` keeps it (profsweep adds `1.2/* -O1[,p] -thumb` for Thumb functions) (HoM func_ov123_020a80b8 158 -> 2)
 - **arm-1.2-branchy** 2.0/sp1p5 used conditional execution and stayed 12 bytes short; 1.2/sp3 (branches) matched: try 1.2 on ARM ov123 functions too (func_ov123_020a09ec)
+- **alias-object-size** mwcc 2.0 alias pass: a field with `sizeof(struct) < 2 * (offset + size)` is vague (aliases every global), so a draft struct holding only the used fields pins stores/loads in the wrong order. `prototypes/aliaspad.py FILE OUT --judge NAME` pads each extern global's struct type to 2x its size, one type at a time then all, and keeps the best (HoM func_ov120_020f02b8: none 37, all 21, CursorA alone MATCH)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
