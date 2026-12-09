@@ -74,9 +74,9 @@ def profiles(name, own, f=None):
             q, _ = besttry.fix_profile(name, p)
             if q not in out:
                 out.append(q)
-    # `x = bit ? 1 : 0` as moveq then movne (target) where 2.0 emits movne then moveq: every source form gives the same
+    # a moveq/movne pair on one register in the target (`moveq r0,#1; movne r0,#0`) where 2.0 emits movne then moveq: every source form gives the same
     # order, only `-flag no-opt_rebuildconditionals` keeps the written if/else order (HoM r59 OverLayControl 4 -> 0)
-    if re.search(r'\n\s*moveq\s+(\w+),\s*#0x0\s*\n\s*movne\s+\1,\s*#0x1\b', asm):
+    if re.search(r'\n\s*moveq\s+(\w+),\s*#\S+\s*\n\s*movne\s+\1,\s*#', asm):
         q, _ = besttry.fix_profile(name, f'2.0/sp1p5 {extra} -flag no-opt_rebuildconditionals'.replace('  ', ' '))
         if q not in out:
             out.append(q)
