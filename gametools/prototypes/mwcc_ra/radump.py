@@ -24,9 +24,18 @@ FLAGS = ("-O4,p -enum int -char signed -str noreuse -proc arm946e -gccext,on -fp
 def flags_for(path):
     """FLAGS with the language of the file: .cpp/.cp/.cc -> -lang=c++ (HoM r55 list14: every tool here failed on
     the C++ Fx files of ov004)."""
+    out = list(FLAGS)
     if str(path).lower().endswith(('.cpp', '.cp', '.cc', '.cxx')):
-        return [x if x != '-lang=c' else '-lang=c++' for x in FLAGS]
-    return list(FLAGS)
+        out = [x if x != '-lang=c' else '-lang=c++' for x in out]
+    # the file's own options from its `/* compiler: 2.0/sp1p5 ... */` line (-flag no-opt_..., -profile, -O..): they
+    # change the code, and the tools here ignored them (HoM r59 b11 had to rewrite -flag options as #pragma lines)
+    try:
+        first = open(path, encoding='utf-8', errors='replace').readline()
+    except OSError:
+        first = ''
+    if first.startswith('/* compiler:'):
+        out += first[len('/* compiler:'):].split('*/')[0].split()[1:]
+    return out
 
 JS = r"""
 const SELECT = ptr('0x00513930');

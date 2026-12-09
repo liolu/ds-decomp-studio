@@ -562,6 +562,9 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **array-elem-base-order** `&((ElemT *)&g)[i + 1]` instead of `(i + 1) * size + (s32)&g` changes which register keeps the base in a loop
 - **volatile-spill-local** the target loads a value, stores it to `[sp,#k]` right away and reloads that slot for its first use: declare the local `volatile s32` (frame and spill set fixed: HoM MessageCodeControl 3144 -> 3128 bytes)
 - **fresh-local-blockcut** to save one raw pcode before a block cut, give a reassigned shared local its own fresh local (`{ u16 b = expr; f(Sin(b), Cos(b)); }`) or inline its expression; worked where void callees, casts and store forms failed (putOne_FlyArm 6 -> 0). `mwcc_ra/stmtcount.py` now prints the real source line of each statement (was `line 1` everywhere)
+- **preheader-join** mwcc 1.2 hoists the constants of an outer loop to function entry while the target keeps them at each inner-loop preheader: put an if/else right before the outer loop (`if (a->f8) again = 1; else again = 0;`, even if it becomes movne/moveq): the loop then has no clean preheader and LICM leaves the constants inside (`again = a->f8 != 0` and `?:` hoist everything) (HoM func_ov123_02083c5c size miss -> right size)
+- **mla-form** `d * 3000 + 3000` gives `mla`; `3000 * (d + 1)` gives add + mul (func_ov123_020a3744)
+- **voidsweep** `prototypes/voidsweep.py NAME FILE [OUT]` declares each always-unused-result callee `void` (one at a time, then all) and judges: the tool form of void-callee-blockcut
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
