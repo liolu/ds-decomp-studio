@@ -519,6 +519,8 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **switch-fallthrough** `case 3: default: f();` gives the target's `cmp #3; b f` (HoM ov105)
 - **sched-tie** two equal-latency movs before a call (`mov r1 / mov r3` order) that no source order moves: known open tie (HoM func_ov026_020d0b9c, 2 diffs)
 - **sibling-constants** overlay copies at sibling.py 0.9+ (ov064/ov060, ov056/ov074, ov092/ov045): copy the matched C, change step numbers, call constants, one extra test; clone_match misses them when one call or condition differs
+- **msl-eh-record** an MSL C function with a record in the main .exceptix (a load from the exceptix range to it in relocs.txt) is built with `-Cpp_exceptions on` even in C: add the flag, then `prototypes/ehsplit.py NAME --src FILE` (now takes .c) gives it its .exception/.exceptix ranges; literals at an old data symbol become `@x kind:data(byte[N]) ... local` symbols, one per literal, or objdiff rates the .rodata ~50 % (HoM __strtold)
+- **bitfield-rmw** a hand-written byte-field read-modify-write of a global (`(x & ~0xFF00) | (((x >> 8) - 1) << 8)`) colours registers differently from the same write through a bitfield struct (`s.mid--`): use the bitfield (HoM func_ov122_02055af0 105 -> 81)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
