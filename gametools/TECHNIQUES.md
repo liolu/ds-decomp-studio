@@ -527,6 +527,8 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **inline-const-base** `mov base; add off` where a pool literal was expected: return the base from a static inline (`GetVramB()` -> 0x06600000) and add the offset
 - **struct-not-array-alias** a global declared as a struct instead of `u8[]` stops mwcc reordering its store with other globals' loads (13 -> 4)
 - **last-case-break** in the final switch case `break;` instead of `return;` reschedules the last call's arguments (4 -> 0)
+- **byte-offset-cell** `*(u16 *)((u8 *)&g + i * 2)` instead of `g.c[i]` keeps mwcc from folding a constant offset into the load (one more add per access, as the target has) (HoM ov117_020e3bc8)
+- **sched-block-find** on a 4-6 KB function `mwcc_ra/schedtrace.py FILE FUNC --blocks` lists the scheduling blocks; trace the one with the miss with `--pass N --dag`
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
