@@ -591,6 +591,10 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **const-cse-copy** `a = <constant already in a register>` instead of `a = b` gives the target's `mov rX, rY` where the copy would be coalesced away (HoM func_ov112_020e72cc)
 - **size-temp-sched** an argument expression put into a temporary local first moves its instructions earlier (ties broken by creation order) (same function); **inline-fn-vs-macro** an SDK size macro written as a `static inline` function changes the shift folding order (`lsl #2` then `lsl #1`)
 - **joint-levers** two changes that each make it worse can match together: SHA-1 func_ov123_0207800c (1.2/sp2p3) 91 -> 0 only with the first loop's counter reused in rounds 20-79 AND the context loaded a..e in order (alone: 171 / 215)
+- **copy-temp-blockcut** a statement starting just under the 100-pcode block cut (stmtcount.py): `t = x; field = t;` before it adds pcodes and moves the cut to the target's spot (HoM SetUpOneFlyShip, last 10 diffs)
+- **iv-at-use** a strength-reduced index written `k = i * 2` where it is used (not a `+= 2` counter) gives the target's prologue and loop-end order (MoveUnitAllInShip)
+- **obj-assign-out-of-condition** `(obj = e.obj) == 0` inside an `||` makes obj a temp; assigned after the test it is a user variable with the target's colouring (MoveUnitAllInShip)
+- **case-list-not-range** `switch (x) { case 5: case 6: }` gives `cmp #5 / cmpne #6` where an `if (x == 5 || x == 6)` gives the range check `sub/cmp/bhi`; `if (c) d = 3; else d = 0;` for a partial if-conversion (FlyArmOneAnime)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
