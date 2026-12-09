@@ -603,6 +603,8 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **sym-plus-off-split** `src = data; src += 0x140;` keeps mwcc from folding `sym+0x140` into one pool word (SetKazuByObj)
 - **ptr-for-index** where `ent = &ents[k]` exists, read the fields through `ent->f` instead of `ents[k].f` and declare `ent` before `k`: the pair swapped k/ent back to the target's registers (HoM CountingTimeInShip 29 -> 3); a future declswap sweep: swap each pair of declarations together with `a[k].f` <-> `ptr->f`
 - **first-created-temp** with identical colouring, the vreg that gets the lower register is the temp created first: an operand-order miss means the C must create the other operand's temp first (radump --map shows which) (func_ov112_020e1d9c, open)
+- **s32-callee-blockcut** the inverse of void-callee-blockcut: a void callee declared `s32` (result unused) adds one pcode per call and moves a block cut (HoM func_ov120_020ee458 8 -> 0); voidsweep.py tries both directions
+- **result-temp** prologue spill stores of hoisted zeros in the wrong order: give each switch case its own join block, `res = ...; ok = res; break;`, in every case (func_ov123_020a51c8 28 -> 0, 1.2/sp3)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
