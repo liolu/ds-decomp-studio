@@ -6,6 +6,9 @@ with the fields the picker compares (see NOTES.md "Scheduler"):
   unl    = successors this one would unblock (FUN_004ff560, more wins)
   h      = critical-path height (+0x18, more wins)       kind = FUN_004febf0 class (+0x12, smaller wins)
 Ties keep the list order (= program order). Pass 1 = before register allocation (vregs), pass 2 = after.
+`--pass N` counts calls of the scheduler for FUNC: one per scheduling BLOCK and pass, so on a big function N is a block
+number. `--blocks` lists them (number, candidates at the first pick, first pcodes) to find the block to trace;
+`--wait S` (default 300) is how long the compile may run under Frida (60 s cut 4-6 KB functions short, HoM r59 b4).
 """
 import argparse, sys, time
 from pathlib import Path
@@ -59,6 +62,8 @@ def main():
     ap.add_argument("file"); ap.add_argument("func"); ap.add_argument("--pass", dest="pas", type=int, default=0)
     ap.add_argument("--all", action="store_true", help="also list candidates that are not ready")
     ap.add_argument("--dag", action="store_true", help="print the dependency graph of the first pick of each pass")
+    ap.add_argument("--blocks", action="store_true", help="list the scheduling blocks of FUNC and stop")
+    ap.add_argument("--wait", type=float, default=300, help="seconds the traced compile may take")
     a = ap.parse_args()
     dev = frida.get_local_device()
     args = [str(radump.MWCC)] + radump.flags_for(a.file) + ["-i", str(radump.INCLUDE),
@@ -67,8 +72,19 @@ def main():
     sc = s.create_script(JS); sc.on("message", lambda m, d: ev.append(m["payload"]) if m["type"] == "send" else print(m)); sc.load()
     done = []; s.on("detached", lambda *x: done.append(1)); dev.resume(pid)
     t0 = time.time()
-    while not done and time.time() - t0 < 60:
+    while not done and time.time() - t0 < a.wait:
         time.sleep(0.05)
+    if not done:
+        print(f"warning: compile still running after {a.wait:.0f} s, trace cut (raise --wait)", flush=True)
+    if a.blocks:
+        first = {}
+        for e in ev:
+            if e["fn"] == a.func and e["pass"] not in first:
+                first[e["pass"]] = e
+        for k in sorted(first):
+            e = first[k]
+            print(f"block {k}: {len(e['cand'])} candidates at the first pick; " + " | ".join(c["pc"][:28] for c in e["cand"][:4]))
+        return
     shown = set()
     for e in ev:
         if e["fn"] != a.func or (a.pas and e["pass"] != a.pas):
