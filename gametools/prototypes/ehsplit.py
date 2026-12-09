@@ -216,7 +216,8 @@ def compile_obj(src: Path, out_dir: Path) -> Path:
         prof, extra = bits[0], (bits[1] if len(bits) > 1 else "")
     cc = Path("..", "..", "..", "..", "tools", "mwccarm", prof, "mwccarm.exe")  # relative: the build's own form
     cmd = ninja_mwcc()
-    for k, v in (("$cc_flags", "-lang=c++"), ("$cc_extra", extra), ("$cc", str(cc)), ("$game_version", project.VERSION),
+    lang = "-lang=c++" if src.suffix == ".cpp" else "-lang=c"  # the build's flag for a .c (a C++ wchar_t typedef fails)
+    for k, v in (("$cc_flags", lang), ("$cc_extra", extra), ("$cc", str(cc)), ("$game_version", project.VERSION),
                  ("$in", f'"{src}"'), ("$basedir", f'"{out_dir}"')):
         cmd = cmd.replace(k, v)
     r = subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True)
@@ -328,7 +329,7 @@ def check(name: str, words: list[str], er, raw: bytes, obj: Path, plan: dict | N
 def integrate(name: str, src: Path) -> None:
     import auto_match
     if src.is_dir():
-        src = src / f"{name}.cpp"
+        src = next((src / f"{name}{x}" for x in (".cpp", ".c") if (src / f"{name}{x}").exists()), src / f"{name}.cpp")
     addr, size = symbol_addr(name)
     auto_match.integrate([(name, size, addr, src.read_text(encoding="utf-8"))])
     print(f"{name}: integrated from {src}")
@@ -352,18 +353,20 @@ def main() -> None:
         text = DELINKS.read_text(encoding="utf-8")
         EXCEPTIX_START = header_range(text, ".exceptix")[0]
         EXCEPTION_END = header_range(text, ".exception")[1]
-        cpp = AUTO / f"{name}.cpp"
+        # a C function has an exception-table record too (MSL __strtold, HoM r59): NAME.c as well as NAME.cpp
+        ext = ".c" if (AUTO / f"{name}.c").exists() or (src is not None and src.suffix == ".c")             or (src is not None and src.is_dir() and (src / f"{name}.c").exists()) else ".cpp"
+        cpp = AUTO / f"{name}{ext}"
         if not cpp.exists():
             if src is None:
                 raise SystemExit(f"{name}: no {cpp.relative_to(ROOT)} (give --src)")
             if only_check:
-                cpp = src / f"{name}.cpp" if src.is_dir() else src
+                cpp = src / f"{name}{ext}" if src.is_dir() else src
             else:
                 integrate(name, src)
                 text = DELINKS.read_text(encoding="utf-8")
-        own = next((b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}.cpp"), None)
+        own = next((b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}{ext}"), None)
         if not own and not only_check:
-            raise SystemExit(f"{name}: no delinks entry src/auto/{name}.cpp")
+            raise SystemExit(f"{name}: no delinks entry src/auto/{name}{ext}")
         if own and any(s in ranges_of(own[3]) for s in SECS):
             print(f"{name}: delinks entry already has exception ranges, skipped")
             continue
@@ -397,11 +400,11 @@ def main() -> None:
         for t, a, b in cuts:
             text = split(t, a, b, text, defined, released)
         # the function's own entry gets the two ranges
-        own = next(b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}.cpp")
+        own = next(b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}{ext}")
         add = (sec_line(".exception", *er) if er else "") + sec_line(".exceptix", rec, rec + 12)
         if dcut:
             text = data_split(text, dcut, defined)
-            own = next(b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}.cpp")
+            own = next(b for b in delinks_blocks(text) if b[0] == f"src/auto/{name}{ext}")
             add += sec_line(".data", dcut[1], dcut[2])
             data_symbols(dcut, plan["ptrs"])
             data_relocs(er[0], plan["ptrs"])
