@@ -580,6 +580,7 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **type-slot-order** (2.0) spill-slot order follows the locals' types, not declaration order: GetSaveGameData's three slots came out right only with two locals u32 and one s32; tool `prototypes/typesweep.py NAME FILE OUT [--lines A-B]` flips each local's signedness, greedy
 - **split-counter** a separate counter per loop, then declperm, closed RestoreLoadGameData's last register swap (stream pointer vs loop variables)
 - **byval-ctor-temps** (C++) extra dead V3-sized stack temporaries in the target frame come from a by-value constructor `V3(Fx a, Fx b, Fx c)`; and a "void" constructor-like function may really return `this` (`mov r0, r4`) (HoM func_ov004_020c0098 544 -> 600 of 604)
+- **nested-zero-block** (1.2) a big local struct zeroed by an stm loop in the middle of a function: open a nested block `{ T x = {0}; ... }` running to the end; its FIRST declared local gets the lowest slot (opposite of the usual order); memset gives another size, `= {0}` at function level zeroes too early (HoM func_ov123_02081048 518 -> 0, with statement order for two hoisted constants)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
