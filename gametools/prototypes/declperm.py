@@ -177,11 +177,21 @@ def main():
     # seconds (HoM r59 list7 func_ov112_020e6940: three passes by hand 88 -> 56 -> 43 -> 32). Technique id: decl-order.
     rep, budget, t0 = int(opt('--repeat', 1)), float(opt('--budget', 100)), time.time()
     base, best, cur = None, None, src
-    with Pool(j, initializer=hunt._init, initargs=(True,)) as pool:
+    # a sandboxed/background Windows shell refuses the worker processes (PermissionError WinError 5, HoM r59 d9c and
+    # s1): judge in this process instead, slower but the same results
+    try:
+        pool = Pool(j, initializer=hunt._init, initargs=(True,))
+        pmap = lambda jobs: pool.map(job, jobs, chunksize=4)
+    except OSError as e:
+        print(f'no worker processes ({e}): judging in this process', flush=True)
+        pool = None
+        hunt._init(True)
+        pmap = lambda jobs: [job(x) for x in jobs]
+    try:
         for p in range(rep):
             texts = [cur] + (subset_variants(cur, name, sub.split(',')) if sub else variants(cur, name, n))
             print(len(texts) - 1, 'orders', flush=True)
-            res = pool.map(job, [(name, t, prof) for t in texts], chunksize=4)
+            res = pmap([(name, t, prof) for t in texts])
             if base is None:
                 base, best = res[0][0], res[0]
             pb = min(res, key=lambda r: r[0])
@@ -191,6 +201,9 @@ def main():
             best, cur = pb, pb[1]
             if best[0] == 0 or time.time() - t0 > budget:
                 break
+    finally:
+        if pool is not None:
+            pool.terminate()
     print(f'base {base} best {best[0]}', flush=True)
     if best[0] < base:
         stem, ext = os.path.splitext(f)  # NAME.cpp -> NAME.best.cpp (was NAME.c.best.c, HoM r56 list7)
