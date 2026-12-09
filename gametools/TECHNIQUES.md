@@ -501,6 +501,8 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **u16-signed-cmp** a u16 field compared with blt: copy it to an s32 local first (direct u16 compare gives bcc); a u8/u16 parameter removes an and-mask when stored to two fields
 - **chain-assign** `a = b = x` stores b first; `(v << 1) | (v >> 1)` emits the lsr first; `&((Tbl *)((u8 *)tbl + 8))[idx]` for `add r3,base,#8; add r2,r3,idx<<5`
 - **sizemiss-score** while the size is wrong the judge's diffs stay at the total: rank variants by difflib over the WB_FULL listings (HoM build/hunt/r59/d9c/t/vj.py, d11/t/dd.py, to promote)
+- **scene-asm2c** per-overlay scene state machines (func_ovNNN_020d0xxx) where m2c, sibling and scenefix fail: `prototypes/scene/scene2c.py NAME` writes a first body from the asm (one call per bl with r0-r3/stack args and real arity, exact case labels by simulating the dispatch, step/b0 idioms), `scene/ifconv.py` folds skip blocks; fix protos.h arity/return types by hand, write the rest from the asm, then declperm --subset (HoM r59 d13: func_ov026_020d0fa0, func_ov014_020d08e8)
+- **rebuildconditionals** target `moveq rX,#a; movne rX,#b` in the written if/else order where 2.0 swaps them whatever the source: `-flag no-opt_rebuildconditionals` (profsweep tries it; HoM OverLayControl)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
