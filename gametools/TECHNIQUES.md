@@ -503,6 +503,12 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **sizemiss-score** while the size is wrong the judge's diffs stay at the total: rank variants by difflib over the WB_FULL listings (HoM build/hunt/r59/d9c/t/vj.py, d11/t/dd.py, to promote)
 - **scene-asm2c** per-overlay scene state machines (func_ovNNN_020d0xxx) where m2c, sibling and scenefix fail: `prototypes/scene/scene2c.py NAME` writes a first body from the asm (one call per bl with r0-r3/stack args and real arity, exact case labels by simulating the dispatch, step/b0 idioms), `scene/ifconv.py` folds skip blocks; fix protos.h arity/return types by hand, write the rest from the asm, then declperm --subset (HoM r59 d13: func_ov026_020d0fa0, func_ov014_020d08e8)
 - **rebuildconditionals** target `moveq rX,#a; movne rX,#b` in the written if/else order where 2.0 swaps them whatever the source: `-flag no-opt_rebuildconditionals` (profsweep tries it; HoM OverLayControl)
+- **typed-global-noalias** `prototypes/typeglobals.py IN.c OUT.c`: m2c's `M2C_FIELD(&data_X, T *, off)` -> one typed extern struct per global (skips globals also used as array bases); distinct objects let mwcc reorder loads/stores across globals like the target (HoM ov117_020ea064 size miss -> 7 diffs with the fixes below)
+- **inline-addr-temps** write `&data[idx]` inside the expression instead of m2c's `temp = data + idx*0x110` (MomentTouchPanelAction 71 -> 1)
+- **hidden-args** m2c drops stack args and r3=0 args: getComIconRect(p,x,y,lo,hi) 5th on [sp]; ov117 020ec328/ec1ec/ec38c `(a,b,x,0,9,0)`; MessageCodeControl 6 args
+- **case-ffff-default** one `switch (v)` with `case 0xFFFF: default: return 0;` last gives the two separate `mov r0,#0` return sites m2c splits into two switches
+- **vram-base-local** `u8 *vram = (u8 *)0x06400000; vram + 0xAA00` gives mov+add instead of a pool load
+- **fakematch-consts** three or more `0xE.......` constants are read as ARM opcodes by fakematch: write them in decimal (MD5Transform, 1.2/base -thumb, RSA reference source)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
