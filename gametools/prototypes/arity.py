@@ -10,7 +10,8 @@ must come from the target (the register it holds) or from a matched sibling's ca
 
 Origin: Heroes of Mana r56 list21 (2026-12-08), func_ov112_020e4b44 had 25 register-rename diffs because
 MIi_CpuCopy16 was declared with 2 arguments; with the third (`h.n`, as sibling func_ov113_020e3c0c passes) it
-matched. Technique id: hidden-arg (r56 lever "hidden argument")."""
+matched. Technique id: hidden-arg (r56 lever "hidden argument").
+The asm clue also counts outgoing stack words (str to [sp, #k] k < 0x10, stmia sp) since HoM r59 b1b: 5th+ arguments."""
 import json, os, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -91,7 +92,7 @@ def asm_args(name):
     asm = am.function_asm(name) or ''
     # per window (previous call .. this call): ops as (written regs, read regs). An argument register is one whose
     # last write in the window is never read again before the call: a scratch r3 is written then read.
-    res, win = {}, []
+    res, win, stk = {}, [], set()
     for l in asm.splitlines():
         m = re.match(r'\s*(?:[0-9a-f]+:\s+)?(?:[0-9a-f]{8}\s+)?(\w+)\s+([^;@]*)', l)
         if not m:
@@ -108,9 +109,22 @@ def asm_args(name):
                         if not any(r in rd2 for _, rd2 in win[k + 1:]):
                             live.add(r)
                         break
-            res[t] = max(res.get(t, 0), max([r + 1 for r in live], default=0))
-            win = []
+            n = max([r + 1 for r in live], default=0)
+            if stk:  # stack arguments: 4 in registers + one per word up to the highest [sp, #k] stored
+                n = max(n, 4 + max(stk) // 4 + 1)
+            res[t] = max(res.get(t, 0), n)
+            win, stk = [], set()
             continue
+        # outgoing stack arguments: str/strh/strb to [sp] / [sp, #k] (k < 0x10), stmia sp / stmea sp (HoM r59 b1b:
+        # m2c dropped the 5th/6th arguments of seven ov122 calls)
+        ms = re.match(r'str\w*$', op) and re.search(r'\[sp(?:,\s*#(0x[0-9a-f]+|\d+))?\]', args)
+        if ms:
+            k = int(ms.group(1), 0) if ms.group(1) else 0
+            if k < 0x10:
+                stk.add(k)
+        elif re.match(r'stm(?:ia|ea)?$', op) and re.match(r'\s*sp\s*,', args):
+            nr = len(re.findall(r'r(?:\d+)|(?:ip|lr|fp)', args.split('{', 1)[-1]))
+            stk.update(range(0, 4 * nr, 4))
         regs = [int(x) for x in re.findall(r'\br([0-3])\b', args)]
         if op.startswith(('str', 'cmp', 'cmn', 'tst', 'teq', 'push', 'stm')) or \
                 (op.startswith('b') and not op.startswith('bic')):
@@ -138,7 +152,7 @@ def check(name, f, decl=None):
         if d is not None and n < d:
             why.append(f'matched sources declare {d}')
         if a is not None and n < a:
-            why.append(f'target sets r0-r{a - 1} before bl')
+            why.append(f'target sets r0-r{a - 1} before bl' if a <= 4 else f'target passes {a} (stack words) before bl')
         if why:
             out.append(f'{name}:{line}: {callee}() called with {n} args; ' + ', '.join(why))
     return out

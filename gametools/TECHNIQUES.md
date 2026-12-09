@@ -533,6 +533,9 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **byte-view-copy-src** `((u8 *)&pk->field)[i]` as a copy-loop source gives mwcc's post-increment pointer (`ldrb r0, [r2], #1` set up after the guard); `p[i + 8]`, `src[i]`, `*src++` do not
 - **quotient-local** `off = x / 720; if (k == off)` instead of dividing inside the comparison changes register colouring (64 -> 53)
 - **base-offset-struct** `struct { u8 pad[0x14]; T e[]; }` reproduces `mla` + `ldr [#0x14]` with a stride
+- **pin-store-before-read** a store of a constant to one global written BEFORE the read that feeds the next call (`g61da8 = 0xFFFF; t = slots[i].b0;`) fixes an r1/r2/r3 swap of the call's arguments (HoM func_ov122_02055af0 cases 0x22/0x24/0x29, 46 -> 22)
+- **volatile-bitfield-chain** mwcc 2.0 Alias.c: a struct field with `sizeof(struct) < 2 * (offset + size)` is vague (may alias every extern global), which pins unrelated global stores before it. Pad the struct past twice the offset (`u8 tail[0x800]`) to make it precise, and make its bitfield members `volatile` so their read-modify-writes stay chained in program order while the other globals schedule freely (padding alone: 56 -> 198; with volatile: 56 -> 46)
+- **hidden-arg** `prototypes/arity.py NAME FILE` now also counts outgoing stack words (str [sp,#k], stmia sp) before each bl: finds dropped 5th/6th arguments (seven ov122 calls in func_ov122_0205b384)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
