@@ -85,7 +85,14 @@ def set_token(g, token: str) -> str:
 
 def version_of(g) -> str:
     """The version name shown on ByteMatch: in All-nds-decomp-games the game's folder (the artifact <folder>_report),
-    else the game code of the ROM (AR5E), else the config folder (usa)."""
+    else the game code of the ROM (AR5E), else the config folder (usa). `bytematch_version = "..."` in game.toml wins:
+    a region uploaded as a version of another game's project (HoM USA/JP) must keep one name, or the page shows it
+    twice (2026-12-09: "AHEJ" from here next to "Seiken Densetsu - Heroes of Mana (Japan)" from bytematch_upload.py)."""
+    toml = g.path / "game.toml"
+    if toml.exists():
+        m = re.search(r'^bytematch_version\s*=\s*"([^"]+)"', toml.read_text(encoding="utf-8", errors="replace"), re.M)
+        if m:
+            return m.group(1)
     if getattr(g, "mono", False) and not _own_project(g):
         return g.path.name
     return g.code or g.version
