@@ -189,10 +189,13 @@ def main():
     def pmap(jobs):
         if not state['inproc']:
             try:
-                return pool.map(job, jobs, chunksize=4)
-            except OSError as e:  # the refusal can also come when the workers start (HoM r59 s4)
-                print(f'worker processes failed ({e}): judging in this process', flush=True)
+                # a worker refused when the pool respawns it (WinError 5) makes pool.map wait forever (HoM r59 b2,
+                # -j 8): wait with a deadline instead (30 s a job per worker, at least 120 s)
+                return pool.map_async(job, jobs, chunksize=4).get(max(120, 30 * len(jobs) / max(1, j)))
+            except Exception as e:  # OSError at start (HoM r59 s4) or the deadline
+                print(f'worker processes failed ({type(e).__name__} {e}): judging in this process', flush=True)
                 state['inproc'] = True
+                pool.terminate()
         if not state.get('init'):
             hunt._init(True)
             state['init'] = True

@@ -529,6 +529,10 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **last-case-break** in the final switch case `break;` instead of `return;` reschedules the last call's arguments (4 -> 0)
 - **byte-offset-cell** `*(u16 *)((u8 *)&g + i * 2)` instead of `g.c[i]` keeps mwcc from folding a constant offset into the load (one more add per access, as the target has) (HoM ov117_020e3bc8)
 - **sched-block-find** on a 4-6 KB function `mwcc_ra/schedtrace.py FILE FUNC --blocks` lists the scheduling blocks; trace the one with the miss with `--pass N --dag`
+- **hoist-then-declperm** in a big switch, hoist every block-local variable to function scope and run declperm over all of them (the target reuses callee-saved registers across cases: 231 -> 93), then move single-case variables back into their case (-> 73) (HoM ObjOneParaSet)
+- **byte-view-copy-src** `((u8 *)&pk->field)[i]` as a copy-loop source gives mwcc's post-increment pointer (`ldrb r0, [r2], #1` set up after the guard); `p[i + 8]`, `src[i]`, `*src++` do not
+- **quotient-local** `off = x / 720; if (k == off)` instead of dividing inside the comparison changes register colouring (64 -> 53)
+- **base-offset-struct** `struct { u8 pad[0x14]; T e[]; }` reproduces `mla` + `ldr [#0x14]` with a stride
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
