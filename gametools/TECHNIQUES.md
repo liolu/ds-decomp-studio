@@ -509,6 +509,10 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **case-ffff-default** one `switch (v)` with `case 0xFFFF: default: return 0;` last gives the two separate `mov r0,#0` return sites m2c splits into two switches
 - **vram-base-local** `u8 *vram = (u8 *)0x06400000; vram + 0xAA00` gives mov+add instead of a pool load
 - **fakematch-consts** three or more `0xE.......` constants are read as ARM opcodes by fakematch: write them in decimal (MD5Transform, 1.2/base -thumb, RSA reference source)
+- **early-break** inside a switch case, `if (p == NULL) break;` instead of `if (p != NULL) {...}`: the NULL path jumps to the switch-exit return, not to a tail-merged `return 0` of another case (HoM MomentTouchPanelAction 1 -> 0)
+- **draw-inside-guard** when failing guards branch past a whole later block, that block belongs inside the guard (ComIcomPut 8 -> 5)
+- **fold-constant-at-load** add the constant where the value is loaded (`x2 = w->f + K; h = x2 / D;`), not at the use: changes register colouring, keeps store order (MapScrolByPress 7 -> 1)
+- **open: higher-scratch** ComIcomPut, func_ov117_020ea064, MapScrolByPress: the target takes a higher scratch register (r3) where ours reuses the lowest free one (r1/r2); no source form found yet
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
