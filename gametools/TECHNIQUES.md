@@ -583,6 +583,11 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **nested-zero-block** (1.2) a big local struct zeroed by an stm loop in the middle of a function: open a nested block `{ T x = {0}; ... }` running to the end; its FIRST declared local gets the lowest slot (opposite of the usual order); memset gives another size, `= {0}` at function level zeroes too early (HoM func_ov123_02081048 518 -> 0, with statement order for two hoisted constants)
 - **local-width-swap** two locals take each other's registers and declaration order does nothing: retype one to another width (`u16` -> `s32`); typesweep.py now tries widths too (HoM Move_FlyArms last 7 diffs; typesweep finds it alone)
 - **magic-divisor** `umull/smull` by a constant then `lsr #k`: `prototypes/magicdiv.py MAGIC k` gives the divisor (0x248926db >> 14 = / 114800, not / 0x1C000)
+- **one-object-globals** a pool holding `sym+off` words or data symbols packed close together (`eca1c`, `+0x408`, `+0x810`...): declare them as ONE struct; separate externs let mwcc assume a store to one cannot touch another, so it caches source loads and merges bitfield stores (HoM func_ov112_020e72cc size 2024 -> 2164)
+- **hidden-args-first-try** a call whose arguments look short: check the callee's real arity (5th arg on the stack, a 2nd `1`): KeepTouchPanelAction matched on the first compile once `getComIconRect(p, x, y, id, id)` and `SetCameraObject(obj, 1)` had them (arity.py)
+- **empty-last-case** `case N: break;` with nothing in it keeps the jump table at N+1 entries (func_ov113_020e2fe0)
+- **raw-word-toggle** a 1-bit toggle written as a bitfield `b8 + 1` makes mwcc emit a separate `&W+off` pool word; the raw-word expression does not (func_ov114_020e282c)
+- **dead-var-counter** reuse a dead variable as a late loop's counter to get the target's register order; a fresh counter lands elsewhere
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
