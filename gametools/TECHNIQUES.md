@@ -554,6 +554,9 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **volatile-mmio-reload** `*(volatile u16 *)0x027FFFA8` makes each branch reload the keypad word instead of one merged load (onceLoopOnAna, last instruction)
 - **case-layout-order** mwcc emits switch case bodies in source order: write them in the target's code-layout order, not by case value (StringToChrData 666 -> 82)
 - **fulldiff** `prototypes/fulldiff.py NAME FILE [--regs]` aligns the whole target and candidate listings (difflib, addresses masked) and prints only the differing runs; `--regs` masks registers too: what is left is shape/order, the rest is colouring
+- **unsigned-index-cast** mwcc folds a constant part of an index into the load offset (`[base, #-184]`) where the target keeps a `sub`: cast the whole index `cells[(u32)(a + t - 0x2E)]` (HoM func_ov115_020e2a80 2864 -> 2868)
+- **split-orr-statement** `x = (x & ~0xFF) | 0x34; x |= 0x60000;` as two statements picks the target's orr register (func_ov115_020e2a80 cases 9-11)
+- **dead-bit-test-two-lvalues** a dead `lsrs` bit test (no branch) before a store is reproduced only when the two branches write the same field through different lvalues (`g->h344 = 0` / `*(u16 *)((u8 *)g + 0x344) = 0`) (MessageCodeControl)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
