@@ -539,6 +539,10 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **void-callee-blockcut** mwcc 2.0 opens a new scheduling block when a statement starts with > 100 raw pcodes in the current one; an `M2C_UNK` (non-void) return costs one raw pcode per call even unused. When the block cut is a few pcodes off (`stmtcount.py`, `mwcc_ra/schedtrace.py --blocks`), declare unused-result callees `void` (HoM func_ov117_020ea064 7 -> 0)
 - **bitfield-cell-view** a u16 cell tested on several bits/fields: read it through a bitfield struct pointer `cb = (CellBF *)((u8 *)&g + i*2); if (cb->b1 && cb->id != 1)` = one ldrh with the target's registers (ov117_020e3bc8 34 -> 16)
 - **sym-plus-off-pool** relcheck DIFFERENT because the target pool holds `data_X+0x16`, not a symbol at X+0x16: declare `extern u8 data_X[];` and write `((T *)(data_X + 0x16))->f++` (`f = f + 1` missed on size)
+- **redundant-null-test** a doubled dead `beq` comes from `if (p == NULL || (p != NULL && p->f != 2))` (HoM MoveActionsObj case 15)
+- **bitscan-for-break** `for (;;) { if (m & bit) break; bit <<= 1; }` gives `tst / lsleq / beq`; `while (!(m & bit))` rotates the loop
+- **index-incr-not-plus1** `x = tbl[t]; t = t + 1; y = tbl[t];` instead of `tbl[t]` / `tbl[t + 1]` (the latter folds a second pool word base+2, +4 bytes)
+- **hoist-field-read** right size but only r0-r3 diffs = a load-order problem, not a declaration-order one: read the field into a local before the block (`flag = obj->we0;` then `flag & 2`, `flag & 0x10`); declperm can't fix it (MoveActionsObj last 59 diffs)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
