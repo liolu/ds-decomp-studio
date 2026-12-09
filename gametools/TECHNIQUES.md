@@ -557,6 +557,9 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **unsigned-index-cast** mwcc folds a constant part of an index into the load offset (`[base, #-184]`) where the target keeps a `sub`: cast the whole index `cells[(u32)(a + t - 0x2E)]` (HoM func_ov115_020e2a80 2864 -> 2868)
 - **split-orr-statement** `x = (x & ~0xFF) | 0x34; x |= 0x60000;` as two statements picks the target's orr register (func_ov115_020e2a80 cases 9-11)
 - **dead-bit-test-two-lvalues** a dead `lsrs` bit test (no branch) before a store is reproduced only when the two branches write the same field through different lvalues (`g->h344 = 0` / `*(u16 *)((u8 *)g + 0x344) = 0`) (MessageCodeControl)
+- **judge-sym-on** (tool fix 2026-12-09) the judge compiled without `-sym on` while the build has it: on mwcc 1.2 -O1 debug info changes register allocation, so a judged MATCH broke the ROM (func_ov123_020a80b8). probe_compiler.BASE_FLAGS now has it; a "1 of the group blamed" with relcheck SAME is worth re-judging
+- **no-propagation-literal-reuse** the target loads a constant from the pool then shifts/adds it (not folded): constant in a local + `-flag no-opt_propagation` (with no-opt_strength_reduction for `mla`): func_ov122_0205b384 size miss -> 3 diffs
+- **array-elem-base-order** `&((ElemT *)&g)[i + 1]` instead of `(i + 1) * size + (s32)&g` changes which register keeps the base in a loop
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
