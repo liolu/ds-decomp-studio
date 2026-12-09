@@ -87,6 +87,15 @@ def profiles(name, own, f=None):
         q, _ = besttry.fix_profile(name, f'2.0/sp1p5 {extra} -flag no-opt_rebuildconditionals'.replace('  ', ' '))
         if q not in out:
             out.append(q)
+    # 64-bit fixed-point code (smull/umull + `lsr #12`) where the target recomputes `d*i` each pass and a shifted
+    # product twice: the PAIR no-opt_strength_reduction + no-opt_common_subs (each alone does not; HoM r59 b25
+    # func_ov117_020e5f50 358 -> 49)
+    if re.search(r'\b[su]mull\b', asm):
+        pair = '-flag no-opt_strength_reduction -flag no-opt_common_subs'
+        for p in (f'2.0/sp1p5 {pair}', f'2.0/sp1p5 {extra} {pair}'.replace('  ', ' ')):
+            q, _ = besttry.fix_profile(name, p)
+            if q not in out:
+                out.append(q)
     return out
 
 

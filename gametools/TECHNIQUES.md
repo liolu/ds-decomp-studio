@@ -595,6 +595,12 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **iv-at-use** a strength-reduced index written `k = i * 2` where it is used (not a `+= 2` counter) gives the target's prologue and loop-end order (MoveUnitAllInShip)
 - **obj-assign-out-of-condition** `(obj = e.obj) == 0` inside an `||` makes obj a temp; assigned after the test it is a user variable with the target's colouring (MoveUnitAllInShip)
 - **case-list-not-range** `switch (x) { case 5: case 6: }` gives `cmp #5 / cmpne #6` where an `if (x == 5 || x == 6)` gives the range check `sub/cmp/bhi`; `if (c) d = 3; else d = 0;` for a partial if-conversion (FlyArmOneAnime)
+- **guarded-explicit-iv** register swaps from compiler-made loop variables: write them yourself (a pointer `e++` and a byte offset `off += sizeof(T)`, declared before i) and set their starting values after the loop guard, as a guarded do-while (HoM func_ov111_020e26c4 37 -> 0)
+- **hoist-into-guard** a value the compiler hoists out of a loop (`col << 4`) written as a local set inside the loop guard swaps its register with the loop temporary (func_ov111_020ea9b0 8 -> 4)
+- **pad-after-rewrite** after a rewrite from asm, run aliaspad: a struct typed only up to the last field used (0x24) let mwcc reorder stores against table loads; padded to 0x54 it matched (func_ov111_020e4cfc)
+- **no-propagation-callee-saved** a constant kept in a callee-saved register across calls (r6 = 0x6600000) needs `-flag no-opt_propagation` (func_ov122_02052ec0 61 -> 21)
+- **fixed-point-pair** 64-bit fixed-point code: `-flag no-opt_strength_reduction -flag no-opt_common_subs` together (profsweep tries the pair when the target has smull/umull) (func_ov117_020e5f50 358 -> 49)
+- **sym-plus-off-split** `src = data; src += 0x140;` keeps mwcc from folding `sym+0x140` into one pool word (SetKazuByObj)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
