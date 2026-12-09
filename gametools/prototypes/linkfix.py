@@ -184,6 +184,17 @@ def fix_source(text, tab=None, lcf=None):
     (text, notes)."""
     tab = tab if tab is not None else symbol_table()
     notes = []
+    # `#define func_0202071c MATH_QSort` (an agent writes the SDK name, the game still calls it func_X): the link
+    # fails with `Undefined : "MATH_QSort"` (HoM r59 func_ov112_020e72cc). When NAME is no symbol of the version,
+    # drop the define and call the placeholder; when it is one, keep the define out and call NAME.
+    names = {v[0] for v in tab.values()}
+    for m in list(re.finditer(r'(?m)^#define\s+((?:func|data)_(?:ov\d+_)?[0-9a-f]{8})\s+([A-Za-z_]\w*)\s*\n', text)):
+        ph, real = m.group(1), m.group(2)
+        text = text.replace(m.group(0), '', 1)
+        keep = real if real in names else ph
+        gone = ph if keep == real else real
+        text = re.sub('(?<![0-9A-Za-z_])' + re.escape(gone) + '(?![0-9A-Za-z_])', keep, text)
+        notes.append(f'#define {ph} {real} -> {keep}')
     for sym in sorted(set(re.findall(r'(?<![0-9A-Za-z_])((?:func|data)_(?:ov\d+_)?[0-9a-fA-F]{8})(?![0-9A-Za-z_])', text))):
         act = by_address(sym, tab)
         if act and act[0] == 'rename':
