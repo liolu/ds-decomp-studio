@@ -85,9 +85,51 @@ def by_address(sym, tab):
     return None
 
 
+DONOR_NAME = re.compile(r'^/\* (\w+) from \S')
+
+
+def donor_aliases(tab=None):
+    """Runtime helpers matched from a donor under their placeholder name (src/donor/func_0202c014.c: `_dfix from
+    kh-recoded-decomp`): code the compiler generates calls the real name (`_dfix` for a double -> int conversion), and
+    the link fails with `Undefined : "_dfix"` though the function is there (HoM r59 func_ov111_020e4cfc, judged MATCH,
+    refused). Adds `NAME = addr;` to lcf_symbols.txt for each such helper whose real name is no symbol yet."""
+    tab = tab or symbol_table()
+    names = set(tab['names']) if isinstance(tab, dict) and 'names' in tab else None
+    sym_txt = (project.ARM9 / 'symbols.txt').read_text(encoding='utf-8')
+    lcf = project.ARM9 / 'lcf_symbols.txt'
+    old = lcf.read_text(encoding='utf-8') if lcf.exists() else ''
+    added, seen = [], set()
+    for f in sorted((project.ROOT / 'src' / 'donor').glob('func_*.c')):
+        head = f.read_text(encoding='utf-8', errors='replace').split('\n')[:4]
+        m = next((DONOR_NAME.match(l) for l in head if DONOR_NAME.match(l)), None)
+        if not m or not re.fullmatch(r'_?[A-Za-z_]\w*', m.group(1)):
+            continue
+        real = m.group(1)
+        # compiler runtime helpers only (`_dfix`, `_dflt`, `_ll_udiv`, `_s32_div_f`): the names code the compiler
+        # generates calls. Other donor names (another game's func_X, SDK names) are not called implicitly, and
+        # several donor files can claim the same SDK name (two OS_SNPrintf): never alias those.
+        if not re.fullmatch(r'_[a-z][a-z0-9_]*', real) or real in seen:
+            continue
+        seen.add(real)
+        if re.search(r'(?m)^' + re.escape(real) + r' ', sym_txt) or re.search(r'(?m)^' + re.escape(real) + r' =', old):
+            continue
+        a = re.search(r'(?m)^' + re.escape(f.stem) + r' kind:\S+ addr:(0x[0-9a-f]+)', sym_txt)
+        if not a:
+            continue
+        added.append(f'{real} = {a.group(1)};')
+    if added:
+        lcf.write_text(old.rstrip('\n') + '\n' + '\n'.join(added) + '\n', encoding='utf-8', newline='\n')
+        print('donor aliases:', ' '.join(added))
+    return added
+
+
 def main():
+    if sys.argv[1] == '--aliases':  # only the donor aliases (runtime helpers under their placeholder name)
+        donor_aliases()
+        return
     if sys.argv[1] == '--sources':  # linkfix.py --sources DIR: fix_source on every DIR/*.c|.cpp, before submit-many
         tab = symbol_table()
+        donor_aliases(tab)
         for f in sorted(Path(sys.argv[2]).glob('*.c*')):
             t = f.read_text(encoding='utf-8')
             new, notes = fix_source(t, tab)

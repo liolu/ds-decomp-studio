@@ -602,6 +602,15 @@ def cmd_submit(a) -> None:
         t0 = time.time()
         build = find_culprits.build(fast=True)  # modules only: `commit` builds and checks the ROM once
         if not find_culprits.modules_ok(build):
+            # why, before undoing: the tail of the build is mostly mwldarm's "name used for different structs"
+            # warnings (HoM r59: two judged MATCHes refused with nothing but those warnings to go on)
+            try:
+                why = find_culprits.find(build)
+            except Exception as ex:
+                why = [{"file": "?", "reason": f"find_culprits failed: {ex}"}]
+            lines = [l.strip() for l in build.splitlines()
+                     if re.search(r"FAILED|differ|mismatch|error|undefined|multiply.defined", l, re.I)
+                     and "used for different" not in l][:30]
             for p, b in saved.items():
                 if b is None:
                     p.unlink(missing_ok=True)
@@ -612,7 +621,7 @@ def cmd_submit(a) -> None:
             run([sys.executable, project.build_tool("configure.py"), project.VERSION])
             journal_end()
             return out({"ok": False, "error": "the ROM is no longer byte-identical with this file (undone)",
-                        "build": build[-60000:]})
+                        "culprits": why, "lines": lines, "build": build[-60000:]})
         journal_end()
     pend = load_pending()
     pend.append({"name": f["name"], "file": created[0].relative_to(ROOT).as_posix(), "who": a.who,
