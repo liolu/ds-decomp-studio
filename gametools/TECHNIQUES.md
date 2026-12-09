@@ -521,6 +521,12 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **sibling-constants** overlay copies at sibling.py 0.9+ (ov064/ov060, ov056/ov074, ov092/ov045): copy the matched C, change step numbers, call constants, one extra test; clone_match misses them when one call or condition differs
 - **msl-eh-record** an MSL C function with a record in the main .exceptix (a load from the exceptix range to it in relocs.txt) is built with `-Cpp_exceptions on` even in C: add the flag, then `prototypes/ehsplit.py NAME --src FILE` (now takes .c) gives it its .exception/.exceptix ranges; literals at an old data symbol become `@x kind:data(byte[N]) ... local` symbols, one per literal, or objdiff rates the .rodata ~50 % (HoM __strtold)
 - **bitfield-rmw** a hand-written byte-field read-modify-write of a global (`(x & ~0xFF00) | (((x >> 8) - 1) << 8)`) colours registers differently from the same write through a bitfield struct (`s.mid--`): use the bitfield (HoM func_ov122_02055af0 105 -> 81)
+- **rewrite-from-asm** (id) the default for big draft-only functions: typed rewrite from the target asm, not a patched m2c draft (HoM r59: OverLayControl, ov121_020ece28, ov121_020f166c, SetDamagePutWithID...)
+- **direct-global-not-local-ptr** writing `g.x` everywhere instead of through `T *p = &g` lets mwcc keep the address in a callee-saved register itself and emit the target's `mov rX, r10` copies (HoM ov121_020ece28 -56 B)
+- **sdk-inline-wrapper** when the target loads a size/constant argument before a nested call (`MIi_CpuCopy32(src, f(), size)`), call through a NitroSDK-style `static inline MI_CpuCopy32(...)` wrapper (ov121_020f166c -32 B)
+- **inline-const-base** `mov base; add off` where a pool literal was expected: return the base from a static inline (`GetVramB()` -> 0x06600000) and add the offset
+- **struct-not-array-alias** a global declared as a struct instead of `u8[]` stops mwcc reordering its store with other globals' loads (13 -> 4)
+- **last-case-break** in the final switch case `break;` instead of `return;` reschedules the last call's arguments (4 -> 0)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
