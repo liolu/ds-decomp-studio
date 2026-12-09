@@ -129,28 +129,51 @@ def disasm(obj, func):
     return lines
 
 
-def vmap(cfile, func, extra, include):
+def vmap(cfile, func, extra, include, jobs=4, only=None):
     """Annotate the listing of `func` with the virtual register(s) behind each instruction's operands."""
-    base_ev = [e for e in run(cfile, extra, include) if e["fn"] == func]
-    final = [e for e in base_ev if e["ok"] == 1][-1]
+    ev = run(cfile, extra, include)
+    base_ev = [e for e in ev if e["fn"] == func]
+    ok = [e for e in base_ev if e["ok"] == 1]
+    if not ok:
+        seen = sorted({e["fn"] for e in ev})
+        raise SystemExit(f"radump: no colouring pass for {func!r} (functions seen: {', '.join(seen[:8]) or 'none'}"
+                         f"{'' if ev else '; mwcc never reported: hook not attached or killed by the 60 s wait'})")
+    final = ok[-1]
     d = str(Path(cfile).resolve().parent / "radump_tmp.o")
     base = disasm(d, func)
     used = {r for l in base for r in REGN if f"{r}" in l.replace(",", " ").split()}
     marker = next((k for k in (12, 11, 10, 9, 8, 7, 6, 5, 4) if REGN[k] not in " ".join(base)), 12)
     notes = [[] for _ in base]
-    for n in final["nodes"][final["first"]:]:
-        if n["color"] < 0:
-            continue
-        run(cfile, extra, include, force=(func, n["i"], marker), out="radump_force.o")
-        alt = disasm(str(Path(cfile).resolve().parent / "radump_force.o"), func)
-        if len(alt) != len(base):
-            continue
-        mk = REGN[marker]
-        orig = REGN[n["color"]] if 0 <= n["color"] < 16 else None
-        for k, (x, y) in enumerate(zip(base, alt)):
-            # strict: the line differs only by the marker standing where the vreg's own register was
-            if x != y and orig and re.sub(rf"\b{mk}\b", orig, y) == x:
-                notes[k].append(f"v{n['i']}")
+    mk = REGN[marker]
+    nodes = [n for n in final["nodes"][final["first"]:] if n["color"] >= 0 and (only is None or n["i"] in only)]
+    print(f"radump: forcing {len(nodes)} vregs, {jobs} at a time", file=sys.stderr, flush=True)
+
+    def force_one(n):  # one forced compile per vreg, each into its own object (runs in parallel)
+        out = f"radump_force_{n['i']}.o"
+        err = None
+        for _try in range(3):  # frida attach fails now and then on a loaded machine ("connection is closed")
+            try:
+                run(cfile, extra, include, force=(func, n["i"], marker), out=out)
+                break
+            except Exception as ex:
+                err = ex
+        else:
+            print(f"radump: v{n['i']} skipped ({type(err).__name__}: {err})", file=sys.stderr)
+            return n, None
+        o = Path(cfile).resolve().parent / out
+        alt = disasm(str(o), func)
+        o.unlink(missing_ok=True)
+        return n, alt
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(jobs) as ex:
+        for n, alt in ex.map(force_one, nodes):
+            if alt is None or len(alt) != len(base):
+                continue
+            orig = REGN[n["color"]] if 0 <= n["color"] < 16 else None
+            for k, (x, y) in enumerate(zip(base, alt)):
+                # strict: the line differs only by the marker standing where the vreg's own register was
+                if x != y and orig and re.sub(rf"\b{mk}\b", orig, y) == x:
+                    notes[k].append(f"v{n['i']}")
     return final, base, notes
 
 
@@ -159,10 +182,14 @@ def main():
     ap.add_argument("file"); ap.add_argument("--func"); ap.add_argument("--json")
     ap.add_argument("--map", action="store_true", help="annotate the listing of --func with virtual registers")
     ap.add_argument("--include", default=str(INCLUDE))
+    ap.add_argument("-j", type=int, default=4, help="--map: forced compiles at a time")
+    ap.add_argument("--only", help="--map: only these vregs, e.g. 12,40,41 (a full map of a 2 KB function is slow)")
     a, extra = ap.parse_known_args()
     extra = [x for x in extra if x != "--"]
     if a.map:
-        final, base, notes = vmap(a.file, a.func, extra, a.include)
+        a.func = a.func or Path(a.file).stem  # NAME.c holds NAME
+        final, base, notes = vmap(a.file, a.func, extra, a.include, a.j,
+                                  {int(x.lstrip("v")) for x in a.only.split(",")} if a.only else None)
         for k, l in enumerate(base):
             print(f"{k:4d}  {l:40s} {' '.join(notes[k])}")
         print("\nnodes (stack pops first -> last):", " ".join(f"v{i}" for i in final["stack"]))
