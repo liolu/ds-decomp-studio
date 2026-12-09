@@ -8,6 +8,8 @@ inserted or dropped instruction shows as one run and everything after it lines u
   --regs      also mask register names: what is left is instruction shape/order (a right-size version whose diffs
               all vanish with --regs is a register-colouring problem; declperm, var-presence, hoist-field-read)
   --from/--to only runs whose target line index is in [from, to)
+  --score     no listing: one line `runs N masked M lines L` (both counts), to rank variants (HoM r59 b12 scored
+              index-form variants by hand with --regs)
 Three agents of HoM r59 (b2 dv.py, b6 dd.py, b8 dd.py) wrote this for themselves: one copy for everyone.
 The profile defaults to FILE's `/* compiler: */` line. Run from the game dir.
 """
@@ -28,7 +30,8 @@ def main() -> None:
             opts[k] = args[i + 1]
             del args[i:i + 2]
     regs = '--regs' in args
-    args = [a for a in args if a != '--regs']
+    score = '--score' in args
+    args = [a for a in args if a not in ('--regs', '--score')]
     if len(args) < 2:
         raise SystemExit(__doc__)
     name, f = args[0], args[1]
@@ -51,14 +54,23 @@ def main() -> None:
     T = [re.sub(r'@.*', '', x).strip() for x in d['full']['t']]
     C = [re.sub(r'@.*', '', x).strip() for x in d['full']['c']]
 
-    def norm(s):
+    def norm(s, masked=None):
         s = re.sub(r'0x[0-9a-f]+', 'X', s)
         if 'pc' in s:
             s = re.sub(r'#-?\d+', '#N', s)
-        if regs:
+        if regs if masked is None else masked:
             s = re.sub(r'\b(?:r\d+|ip|lr|fp|sb|sl)\b', 'R', s)
         return s
     import difflib
+    if score:
+        res = []
+        for m in (False, True):
+            ops = difflib.SequenceMatcher(None, [norm(x, m) for x in T], [norm(x, m) for x in C],
+                                          autojunk=False).get_opcodes()
+            res.append([o for o in ops if o[0] != 'equal'])
+        lines = sum(max(i2 - i1, j2 - j1) for _o, i1, i2, j1, j2 in res[0])
+        print(f'runs {len(res[0])} masked {len(res[1])} lines {lines}')
+        return
     sm = difflib.SequenceMatcher(None, [norm(x) for x in T], [norm(x) for x in C], autojunk=False)
     lo, hi = int(opts.get('--from', 0)), int(opts.get('--to', 1 << 30))
     runs = 0

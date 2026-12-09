@@ -565,6 +565,7 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **preheader-join** mwcc 1.2 hoists the constants of an outer loop to function entry while the target keeps them at each inner-loop preheader: put an if/else right before the outer loop (`if (a->f8) again = 1; else again = 0;`, even if it becomes movne/moveq): the loop then has no clean preheader and LICM leaves the constants inside (`again = a->f8 != 0` and `?:` hoist everything) (HoM func_ov123_02083c5c size miss -> right size)
 - **mla-form** `d * 3000 + 3000` gives `mla`; `3000 * (d + 1)` gives add + mul (func_ov123_020a3744)
 - **voidsweep** `prototypes/voidsweep.py NAME FILE [OUT]` declares each always-unused-result callee `void` (one at a time, then all) and judges: the tool form of void-callee-blockcut
+- **recompute-mul-index** the target recomputes `win*0xd0` (`mul`/`mla`) at some accesses instead of reusing the value it holds in r9: mwcc does not share the multiply between different index forms, so write those accesses `[(u32)win]` or through `off = win * sizeof(Win)` (HoM SyncPutMessageOneCharONE). `fulldiff.py --score` ranks such variants (runs / register-masked runs / lines)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
