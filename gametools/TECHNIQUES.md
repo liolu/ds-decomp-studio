@@ -573,6 +573,10 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **builtin-clear** mwcc's byte-zero block (fully unrolled `strb #0` for n <= 8, else `mov rC,#n/4` + 4x `strb rZ,[rP],#1` + subs/bne) is the intrinsic `__builtin__clear(p, n)` (memset, loops, struct copies, compound literals never give it): HoM func_ov123_0207cdd4, func_ov123_02081fd0 (1.2/sp3)
 - **shared-done** (1.2) a flag reused by several sibling blocks is one function-level variable: block-local copies take spill slots in another order; **cb-hoist** block-local struct temporaries of sibling blocks declared at function level, in reverse block order, reach the target's slots (func_ov123_02083c5c 100 -> 0)
 - **idxsweep** `prototypes/idxsweep.py NAME FILE OUT --lines A-B` tries `(u32)`/`(s32)` on each array index of a range, greedy, scored by fulldiff --score (recompute-mul-index as a tool: SyncPutMessageOneCharONE size gap 48 -> 0 with 3 casts)
+- **block-local-vreg** block-scoped locals get higher vreg numbers than function-top ones, so they come first in mwcc's select order and take the low registers: hoist a case's block locals to function top, then declperm (HoM StringToChrData 62 -> 42 -> 26)
+- **postinc-split** `*p++ = e` makes a low-numbered temp coloured last; `*p = e; p++;` keeps p its own variable (StringToChrData 26 -> 10); also `v = v - div * q` instead of `v -= q * div`, a quotient as a named block local (-> 2)
+- **aliaspad** (id) see alias-object-size
+- **licm-order** a preheader whose hoisted `add rX, sp, #off` come in another order than the target is the LICM insertion order (schedtrace keeps it): not a scheduling or register question (func_ov111_020e3ac8, open)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)

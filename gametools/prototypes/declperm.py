@@ -179,11 +179,17 @@ def main():
     base, best, cur = None, None, src
     # a sandboxed/background Windows shell refuses the worker processes (PermissionError WinError 5, HoM r59 d9c and
     # s1): judge in this process instead, slower but the same results
-    try:
-        pool = Pool(j, initializer=hunt._init, initargs=(True,))
-    except OSError as e:
-        print(f'no worker processes ({e}): judging in this process', flush=True)
-        pool = None
+    # -j 1 or DECLPERM_INPROC=1: no worker process at all (the agents' sandboxed Bash refuses them with
+    # PermissionError / BrokenPipe even at -j 1, HoM r59 b16/b17)
+    pool = None
+    if j > 1 and not os.environ.get('DECLPERM_INPROC'):
+        try:
+            pool = Pool(j, initializer=hunt._init, initargs=(True,))
+        except Exception as e:
+            print(f'no worker processes ({type(e).__name__} {e}): judging in this process', flush=True)
+            pool = None
+    elif j <= 1:
+        print('-j 1: judging in this process', flush=True)
     state = {'inproc': pool is None}
 
     def pmap(jobs):
