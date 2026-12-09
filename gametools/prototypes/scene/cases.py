@@ -13,6 +13,9 @@ for l in L:
 start=next(i for i,l in enumerate(ins) if re.match(r'ldr \w+, \.L_',l) and pool.get(l.split(', ')[1])=='data_ov000_02051548' and any('#0xd4' in x for x in ins[i+1:i+4]))
 def run(v):
     R={};i=start;N=Z=C=0;cur=None;inv={v:k for k,v in lab.items()}
+    def cond(c):
+        return {'':1,'eq':Z,'ne':not Z,'hi':C and not Z,'hs':C,'cs':C,'lo':not C,'cc':not C,'ls':(not C) or Z,
+                'lt':N,'ge':not N,'gt':(not Z) and not N,'le':Z or N,'mi':N,'pl':not N}[c]
     def op2(s):
         s=s.strip()
         if s.startswith('#'): return int(s[1:],0)
@@ -40,11 +43,12 @@ def run(v):
               x=[y.strip() for y in a.split(',')];b=R[x[1]];c=op2(x[2]) if len(x)==3 else 0
               R[x[0]]=(b-c if op!='add' else b+c)&0xffffffff
               if op=='subs': N=R[x[0]]>>31
-          elif op=='addpl':
-              if not N: return ins[i+2+R[a.split(',')[2].strip()]].split()[1]
+          elif re.match(r'add(\w\w)$',op) and a.startswith('pc'):
+              # jump table `add<cond> pc, pc, rI, lsl #2` (addpl, addls...: HoM r59 ov021/ov030 cases came out as bare labels)
+              if cond(op[3:]): return ins[i+2+R[a.split(',')[2].strip()]].split()[1]
           elif op.startswith('b') and op!='bl':
               c=op[1:];t=a
-              take={'':1,'eq':Z,'ne':not Z,'hi':C and not Z,'hs':C,'lo':not C,'ls':(not C) or Z,'lt':N,'ge':not N,'gt':(not Z) and not N,'le':Z or N}[c]
+              take=cond(c)
               if take:
                   if t not in lab: return t
                   i=lab[t];cur=t;continue
