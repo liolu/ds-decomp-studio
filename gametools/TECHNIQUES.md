@@ -549,6 +549,11 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **zero-local-hoist** a hoisted constant 0 in the wrong order against another preheader statement: an explicit `s32 zero; zero = 0;` local, `~zero` for the -1 (HoM func_ov123_020a80b8 2 -> 0, 1.2/base -O1 -thumb)
 - **entry-const-spills** a run of `mov rX,#k; str rX,[sp,#n]` at function entry = loop-invariant constants hoisted out of a retry loop around the whole body: write plain literals inside a `for(;;)` body, they are not variables (func_ov123_020975dc)
 - **frame-gap-buffer** unused arrays are dropped, so fill a frame gap by widening the next used buffer and offsetting the pointer (`u8 buf[0x254]` passed as `buf + 0x1c0`), or by making a scalar an array (`s32 st[4]`, used as `st[3]`) (func_ov123_020975dc frame 0x2d4)
+- **cse-breaks-named-local** a spilled local keeps its slot whatever its declaration order: radump shows its vreg without flag 0x40 = CSE turned it into a temp (`atks[idx].kind` merged it into `&atks[idx]`). Route the other accesses through the local (`a->kind`), then permute declarations: named locals take vregs and spill slots in reverse declaration order (HoM calcDamage 9 -> 0)
+- **direct-volatile-chain** an inline helper writing hardware registers gives the wrong registers: `pos.x = x = expr` chains plus direct volatile stores (putOne_FlyArm 28 -> 6)
+- **volatile-mmio-reload** `*(volatile u16 *)0x027FFFA8` makes each branch reload the keypad word instead of one merged load (onceLoopOnAna, last instruction)
+- **case-layout-order** mwcc emits switch case bodies in source order: write them in the target's code-layout order, not by case value (StringToChrData 666 -> 82)
+- **fulldiff** `prototypes/fulldiff.py NAME FILE [--regs]` aligns the whole target and candidate listings (difflib, addresses masked) and prints only the differing runs; `--regs` masks registers too: what is left is shape/order, the rest is colouring
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
