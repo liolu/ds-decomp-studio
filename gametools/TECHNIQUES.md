@@ -560,6 +560,8 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **judge-sym-on** (tool fix 2026-12-09) the judge compiled without `-sym on` while the build has it: on mwcc 1.2 -O1 debug info changes register allocation, so a judged MATCH broke the ROM (func_ov123_020a80b8). probe_compiler.BASE_FLAGS now has it; a "1 of the group blamed" with relcheck SAME is worth re-judging
 - **no-propagation-literal-reuse** the target loads a constant from the pool then shifts/adds it (not folded): constant in a local + `-flag no-opt_propagation` (with no-opt_strength_reduction for `mla`): func_ov122_0205b384 size miss -> 3 diffs
 - **array-elem-base-order** `&((ElemT *)&g)[i + 1]` instead of `(i + 1) * size + (s32)&g` changes which register keeps the base in a loop
+- **volatile-spill-local** the target loads a value, stores it to `[sp,#k]` right away and reloads that slot for its first use: declare the local `volatile s32` (frame and spill set fixed: HoM MessageCodeControl 3144 -> 3128 bytes)
+- **fresh-local-blockcut** to save one raw pcode before a block cut, give a reassigned shared local its own fresh local (`{ u16 b = expr; f(Sin(b), Cos(b)); }`) or inline its expression; worked where void callees, casts and store forms failed (putOne_FlyArm 6 -> 0). `mwcc_ra/stmtcount.py` now prints the real source line of each statement (was `line 1` everywhere)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
