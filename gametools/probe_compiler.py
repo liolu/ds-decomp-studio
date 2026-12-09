@@ -43,7 +43,9 @@ def _arm9_base() -> int:
 
 ARM9_BASE = _arm9_base()
 
-BASE_FLAGS = "-enum int -char signed -str noreuse -proc arm946e -gccext,on -fp soft -inline noauto -lang=c -interworking -w off -nolink"
+# `-sym on` as in the build (tools/configure.py CC_FLAGS): debug info changes 1.2's register allocation (HoM r59
+# func_ov123_020a80b8, 1.2/base -O1 -thumb: the judge said MATCH without it, the build swapped r5/r6 and broke the ROM)
+BASE_FLAGS = "-enum int -char signed -str noreuse -proc arm946e -gccext,on -fp soft -inline noauto -lang=c -interworking -w off -sym on -nolink"
 
 
 def target_bytes(addr: int, size: int) -> bytes:
