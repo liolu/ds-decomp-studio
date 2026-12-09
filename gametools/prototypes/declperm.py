@@ -181,12 +181,22 @@ def main():
     # s1): judge in this process instead, slower but the same results
     try:
         pool = Pool(j, initializer=hunt._init, initargs=(True,))
-        pmap = lambda jobs: pool.map(job, jobs, chunksize=4)
     except OSError as e:
         print(f'no worker processes ({e}): judging in this process', flush=True)
         pool = None
-        hunt._init(True)
-        pmap = lambda jobs: [job(x) for x in jobs]
+    state = {'inproc': pool is None}
+
+    def pmap(jobs):
+        if not state['inproc']:
+            try:
+                return pool.map(job, jobs, chunksize=4)
+            except OSError as e:  # the refusal can also come when the workers start (HoM r59 s4)
+                print(f'worker processes failed ({e}): judging in this process', flush=True)
+                state['inproc'] = True
+        if not state.get('init'):
+            hunt._init(True)
+            state['init'] = True
+        return [job(x) for x in jobs]
     try:
         for p in range(rep):
             texts = [cur] + (subset_variants(cur, name, sub.split(',')) if sub else variants(cur, name, n))
