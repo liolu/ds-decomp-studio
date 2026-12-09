@@ -601,6 +601,8 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **no-propagation-callee-saved** a constant kept in a callee-saved register across calls (r6 = 0x6600000) needs `-flag no-opt_propagation` (func_ov122_02052ec0 61 -> 21)
 - **fixed-point-pair** 64-bit fixed-point code: `-flag no-opt_strength_reduction -flag no-opt_common_subs` together (profsweep tries the pair when the target has smull/umull) (func_ov117_020e5f50 358 -> 49)
 - **sym-plus-off-split** `src = data; src += 0x140;` keeps mwcc from folding `sym+0x140` into one pool word (SetKazuByObj)
+- **ptr-for-index** where `ent = &ents[k]` exists, read the fields through `ent->f` instead of `ents[k].f` and declare `ent` before `k`: the pair swapped k/ent back to the target's registers (HoM CountingTimeInShip 29 -> 3); a future declswap sweep: swap each pair of declarations together with `a[k].f` <-> `ptr->f`
+- **first-created-temp** with identical colouring, the vreg that gets the lower register is the temp created first: an operand-order miss means the C must create the other operand's temp first (radump --map shows which) (func_ov112_020e1d9c, open)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
