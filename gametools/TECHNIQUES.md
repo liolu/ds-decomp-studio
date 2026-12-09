@@ -264,6 +264,11 @@ HoM r58 lists 13-15 (2026-12-08)
   r59 list16; same loop in ov119_020ebc54, ov112_020e3e44, ov122_0205507c
 - **param-copy-local** a stack parameter copied to a local (`py = p5`): try `u32` before `volatile`: it keeps its own
   slot without moving the reads (CheckOneYOKOlineNinja 14 -> 8, r59 list14)
+- **draft-rewrite** a function whose best attempt is still a raw m2c/errfix draft (size miss or no compile): do not
+  patch it, rewrite from the target asm with typed bitfield structs, one access path per global, the stack parameter
+  structs and hidden call arguments. r59: AppearOneUnit (444 instr.) and PutUnitStatusInShip MATCH on the first judge,
+  func_ov119_020ed9d8 (+ `p = &p[n / 4]` instead of `p += n >> 2`), ov123 Thumb a7de4/a97d8/ad584/a8cf8/ab818.
+  List them: besttry rank 2/3 (build/hunt/r59/mkdraft.py)
 - **bitfield-position** a counter read as `<< 8 >> 24` where the target does `<< 24 >> 24` = the field is the low byte:
   fix the struct layout first (func_ov120_020ec2c8, ov116/117 `Cn{v:8; r:24}`)
 - **radump-order** (r58 list16, func_0200273c 40 -> 0): the first-declared local gets the highest vreg index and the
