@@ -513,6 +513,8 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **draw-inside-guard** when failing guards branch past a whole later block, that block belongs inside the guard (ComIcomPut 8 -> 5)
 - **fold-constant-at-load** add the constant where the value is loaded (`x2 = w->f + K; h = x2 / D;`), not at the use: changes register colouring, keeps store order (MapScrolByPress 7 -> 1)
 - **open: higher-scratch** ComIcomPut, func_ov117_020ea064, MapScrolByPress: the target takes a higher scratch register (r3) where ours reuses the lowest free one (r1/r2); no source form found yet
+- **persistent-counter-last** (alias scene-asm) a counter zeroed in the prologue and only incremented sits in r5 in the target with short-lived values in r4: declare it LAST, put its `= 0` before the big struct copy, and give cases that reuse other locals their own (`m = max;` between two calls, a separate `mb`); declperm alone does nothing until then (radump.py: mwcc numbers named locals in reverse declaration order; extra live ranges of a reused variable get the lowest numbers) (HoM ov011, ov013)
+- **pair-loop-index** an index stepping by 2 next to `i` (`add rX,rX,#2`) is `for (i = 0, j = 0; ...; i++, j += 2)`, not `w[i * 2]`; `[pos << 1]` keeps a `lsl #1` that `[pos * 2]` folds away (HoM ov030, ov007)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
