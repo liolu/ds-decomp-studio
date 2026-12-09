@@ -16,7 +16,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from idxsweep import score  # noqa: E402
 
-FLIP = {'s32': 'u32', 'u32': 's32', 's16': 'u16', 'u16': 's16', 's8': 'u8', 'u8': 's8', 'int': 'u32'}
+# each type -> the types tried in its place: the other signedness, then the other widths (a u16 local made s32
+# swapped two registers back in HoM Move_FlyArms, where the signedness flip alone found nothing)
+ALT = {'s32': ['u32', 's16', 'u16'], 'u32': ['s32', 'u16', 's16'], 'int': ['u32', 's16', 'u16'],
+       's16': ['u16', 's32', 'u32'], 'u16': ['s16', 's32', 'u32'], 's8': ['u8', 's32'], 'u8': ['s8', 's32', 'u32']}
 DECL = re.compile(r'^([ \t]+)(s32|u32|s16|u16|s8|u8|int)(\s+[A-Za-z_]\w*\s*(?:=[^;]*)?(?:,\s*[A-Za-z_]\w*\s*(?:=[^;]*)?)*;)')
 
 
@@ -42,25 +45,28 @@ def main() -> None:
     if not cand:
         raise SystemExit('no local scalar declaration in that range')
 
-    def apply(sel):
+    def apply(sel):  # sel: [(line index, new type)]
         ls = list(lines)
-        for n in sel:
+        for n, t in sel:
             m = DECL.match(ls[n])
-            ls[n] = m.group(1) + FLIP[m.group(2)] + ls[n][m.end(2):]
+            ls[n] = m.group(1) + t + ls[n][m.end(2):]
         return '\n'.join(ls)
     base = score(name, text, prof, src.name)
-    print(f'{len(cand)} declarations; as written: {base}', flush=True)
+    trials = [(n, t) for n in cand for t in ALT[DECL.match(lines[n]).group(2)]]
+    print(f'{len(cand)} declarations, {len(trials)} retypings; as written: {base}', flush=True)
     with ThreadPoolExecutor(int(opts.get('-j', 4))) as ex:
-        res = list(ex.map(lambda n: (n, score(name, apply([n]), prof, src.name)), cand))
-    good = sorted(((s, n) for n, s in res if s < base), key=lambda x: x[0])
-    for s, n in good[:10]:
-        print(f'  line {n + 1} {lines[n].strip()[:50]} -> {FLIP[DECL.match(lines[n]).group(2)]}: {s}', flush=True)
+        res = list(ex.map(lambda c: (c, score(name, apply([c]), prof, src.name)), trials))
+    good = sorted(((s, c) for c, s in res if s < base), key=lambda x: x[0])
+    for s, (n, t) in good[:10]:
+        print(f'  line {n + 1} {lines[n].strip()[:50]} -> {t}: {s}', flush=True)
     best_s, best = base, []
-    for s, n in good:
-        ts = s if not best else score(name, apply(best + [n]), prof, src.name)
+    for s, (n, t) in good:
+        if any(n == b[0] for b in best):
+            continue
+        ts = s if not best else score(name, apply(best + [(n, t)]), prof, src.name)
         if ts < best_s:
-            best_s, best = ts, best + [n]
-            print(f'  kept line {n + 1}: {ts}', flush=True)
+            best_s, best = ts, best + [(n, t)]
+            print(f'  kept line {n + 1} -> {t}: {ts}', flush=True)
     out.write_text(apply(best), encoding='utf-8')
     print(f'best {best_s} with {len(best)} change(s); wrote {out}')
 

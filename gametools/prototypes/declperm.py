@@ -115,7 +115,15 @@ def subset_variants(src, name, names):
     from itertools import permutations
     lines = src.split('\n')
     D = re.compile(r'^\s+(?:const\s+|unsigned\s+|signed\s+|struct\s+|volatile\s+)*[A-Za-z_]\w*[\s\*]+(\w+)(\[\w*\])?\s*(=\s*[^;{]+)?;\s*' + CMT + '$')
-    idx = [i for i, l in enumerate(lines) if D.match(l) and D.match(l).group(1) in names
+    # only inside NAME's body: struct fields of the same name (indented too) made 3 names "712 orders"
+    # (HoM r59 b21/b13)
+    lo, hi = 0, len(lines)
+    head = re.compile(r'^[A-Za-z_].*\b' + re.escape(name) + r'\s*\([^;]*$')
+    start = next((i for i, l in enumerate(lines) if head.match(l)), None)
+    if start is not None:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith('}')), len(lines))
+        lo, hi = start, end
+    idx = [i for i, l in enumerate(lines) if lo <= i < hi and D.match(l) and D.match(l).group(1) in names
            and not re.match(r'^\s+(return|goto)\b', l)]
     if len(idx) < 2:
         return []
