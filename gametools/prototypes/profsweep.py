@@ -60,6 +60,13 @@ def profiles(name, own, f=None):
                 out.append(q)
     if own and '-thumb' in own.split():
         out = [own] + [p + ' -thumb' for p in out if p.startswith('1.2/') and '-thumb' not in p]
+        # -O1 keeps loop-invariant `/` `%` (_s32_div_f) inside a loop where the default level hoists them, and drops
+        # the u64-helper stack slot (HoM r59 b5 func_ov123_020a80b8: 158 -> 2 diffs with 1.2/base -O1 -thumb)
+        for v in ('1.2/base', '1.2/sp2p3', '1.2/sp3'):
+            for o in ('-O1', '-O1,p'):
+                q = f'{v} {o} -thumb'
+                if q not in out:
+                    out.append(q)
     # a `movs r0,#0` right after a `bl` (an assert written `(void)(ok || (f(), 0));`) survives on 2.0 -O4 only with
     # the three flags together (no single or paired flag keeps it; HoM r59 list15: WH_StartScan, WH_StateInStartScan,
     # WH_ChildConnect, WH_ParentConnect all MATCH), or at -O1 (list12, but -O1 breaks the rest of those functions).
