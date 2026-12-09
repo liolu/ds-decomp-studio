@@ -13,7 +13,7 @@ for n in sorted(names):
     if n in cnt:
         (r,a),_=cnt[n].most_common(1)[0]
         if a=='' : a='void'
-        out.append(f'{r} {n}({a});')
-    else: out.append(f'/* MISSING */ void {n}(void);')
+        out.append(f"{'s32' if r == 'M2C_UNK' else r} {n}({a});")
+    else: out.append(f'void {n}(void);  // no prototype found: set arity/return from the asm')
 open(sys.argv[2],'w').write('\n'.join(out)+'\n')
 print(sum(1 for o in out if 'MISSING' in o),'missing')
