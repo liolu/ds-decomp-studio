@@ -579,6 +579,7 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **licm-order** a preheader whose hoisted `add rX, sp, #off` come in another order than the target is the LICM insertion order (schedtrace keeps it): not a scheduling or register question (func_ov111_020e3ac8, open)
 - **type-slot-order** (2.0) spill-slot order follows the locals' types, not declaration order: GetSaveGameData's three slots came out right only with two locals u32 and one s32; tool `prototypes/typesweep.py NAME FILE OUT [--lines A-B]` flips each local's signedness, greedy
 - **split-counter** a separate counter per loop, then declperm, closed RestoreLoadGameData's last register swap (stream pointer vs loop variables)
+- **byval-ctor-temps** (C++) extra dead V3-sized stack temporaries in the target frame come from a by-value constructor `V3(Fx a, Fx b, Fx c)`; and a "void" constructor-like function may really return `this` (`mov r0, r4`) (HoM func_ov004_020c0098 544 -> 600 of 604)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)

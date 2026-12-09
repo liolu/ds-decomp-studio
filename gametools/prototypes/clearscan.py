@@ -4,7 +4,9 @@ inline byte-zero block, the code of the intrinsic `__builtin__clear(p, n)`:
   run    3+ `strb rZ, [rP, #k]` at consecutive offsets with the same zero register
 memset, hand loops and struct copies never give that code (technique builtin-clear, HoM r59 b13: func_ov123_0207cdd4,
 func_ov123_02081fd0 matched once the fill was written `__builtin__clear(p, n)`).
-Prints NAME, size, kind and the line of the first instruction. Run from the game dir.
+Prints NAME, size, kind and the line of the first instruction. Only the loop form is reliable: a run of strb #0
+also comes from plain `x = 0` byte stores (HoM r59 b18: 7 run hits, none needed the intrinsic), so runs are listed only
+with --runs. Run from the game dir.
 Technique id: builtin-clear. Origin: Heroes of Mana r59 (2026-12-09).
 """
 import json
@@ -61,6 +63,8 @@ def main() -> None:
         except (Exception, SystemExit):
             continue
         for kind, line in scan(asm):
+            if kind == 'run' and '--runs' not in args:  # plain `= 0` byte stores give runs too (r59 b18: 0 of 7)
+                continue
             hits += 1
             print(f'{name}\t{size}\t{kind}\tasm line {line}', flush=True)
     print(f'{hits} candidate(s) among {len(todo)} unmatched functions')

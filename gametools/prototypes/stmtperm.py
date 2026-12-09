@@ -6,6 +6,7 @@ independent statements (semantics NOT checked).
 Origin: Heroes of Mana r55 list25 (2026-12-07), agent script: the declarations moved into an inner `if` block of
 SearchXZinCutModel, permuted, took it 16 -> 4 diffs (then MATCH). Technique id: stmt-perm."""
 import sys, itertools
+import os
 from multiprocessing import Pool
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -26,8 +27,16 @@ if __name__ == '__main__':
         vs.append('\n'.join(L[:s-1] + list(p) + L[e:]))
         if len(vs) >= lim: break
     hunt._init(True)
-    with Pool(4, initializer=hunt._init, initargs=(True,)) as pool:
-        res = pool.map(job, [(name, v, prof) for v in vs])
+    jobs = [(name, v, prof) for v in vs]
+    res = None
+    if not os.environ.get('STMTPERM_INPROC'):  # sandboxed agent shells refuse worker processes (WinError 5 / 87)
+        try:
+            with Pool(4, initializer=hunt._init, initargs=(True,)) as pool:
+                res = pool.map_async(job, jobs).get(max(120, 30 * len(jobs) / 4))
+        except Exception as ex:
+            print(f'no worker processes ({type(ex).__name__}): judging in this process', flush=True)
+    if res is None:
+        res = [job(j) for j in jobs]
     res.sort(key=lambda x: x[0])
     print('best', res[0][0], 'base', job((name, '\n'.join(L), prof))[0])
     open(f + '.sp.c', 'w', encoding='utf-8', newline='\n').write(res[0][1])
