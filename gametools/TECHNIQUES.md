@@ -588,6 +588,9 @@ Store order / alias (TnJ s42, 2026-11-30)
 - **empty-last-case** `case N: break;` with nothing in it keeps the jump table at N+1 entries (func_ov113_020e2fe0)
 - **raw-word-toggle** a 1-bit toggle written as a bitfield `b8 + 1` makes mwcc emit a separate `&W+off` pool word; the raw-word expression does not (func_ov114_020e282c)
 - **dead-var-counter** reuse a dead variable as a late loop's counter to get the target's register order; a fresh counter lands elsewhere
+- **const-cse-copy** `a = <constant already in a register>` instead of `a = b` gives the target's `mov rX, rY` where the copy would be coalesced away (HoM func_ov112_020e72cc)
+- **size-temp-sched** an argument expression put into a temporary local first moves its instructions earlier (ties broken by creation order) (same function); **inline-fn-vs-macro** an SDK size macro written as a `static inline` function changes the shift folding order (`lsl #2` then `lsl #1`)
+- **joint-levers** two changes that each make it worse can match together: SHA-1 func_ov123_0207800c (1.2/sp2p3) 91 -> 0 only with the first loop's counter reused in rounds 20-79 AND the context loaded a..e in order (alone: 171 / 215)
 Section / build
 - **init-section** `#pragma define_section INIT ".init"` + `__declspec(INIT)` for `__sinit_*` only
 - **text-data** `#pragma define_section TEXTDATA ".text" ".text"` + `__declspec(TEXTDATA)` on NON-const data, BuildInfo only (crt0 module params + SDK version string; one file per object)
