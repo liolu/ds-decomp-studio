@@ -17,7 +17,7 @@ LOGS = config.DATA / "logs"
 LOGS.mkdir(exist_ok=True)
 STATE = config.DATA / "jobs.json"
 LAST = config.DATA / "last_runs.json"  # game -> kind -> {"ended", "state"}: kept forever (jobs.json keeps 200)
-LAST_KIND = {"auto": "auto", "permute": "auto", "moulinette": "moulinette", "misses": "misses", "misses_all": "misses",
+LAST_KIND = {"auto": "auto", "permute": "auto", "moulinette": "moulinette", "misses": "misses", "misses_all": "misses", "auto_small_all": "auto",
              "reuse": "reuse", "reuse_apply": "reuse", "reuse_scan": "reuse_scan", "clone": "clone", "clone_all": "clone",
              "donors": "donors", "qwen": "qwen", "verify": "verify", "build": "build", "progress": "progress",
              "publish": "publish", "sync_tools": "sync_tools", "sync_all": "sync_tools", "ghidra": "ghidra",
@@ -35,6 +35,10 @@ DEFS = {
              "1) clone les jumelles deja matchees (ici ou dans nos autres jeux, sans IA), 2) reprend les matchs des "
              "autres decomps (NitroSDK, pret...), 3) m2c + compile + compare sur toutes les fonctions"),
     "permute": ("Auto-match + permuter", "game", 2400, "permuter sur les N near misses"),
+    "auto_small_all": ("Auto-match des petites fonctions de tous les jeux", "global", 7200,
+                       "auto_match seulement sur les fonctions de 28 octets ou moins (reglable), un jeu apres l'autre : "
+                       "ce qui coute le moins et matche le plus, sans attendre les grosses fonctions de chaque jeu. "
+                       "Chaque jeu est verifie (ROM identique), rien n'est commite"),
     "moulinette": ("Moulinette complete", "game", 1800, "build, brouillons, auto-match, verify, commit (+push)"),
     "qwen": ("Qwen (agents)", "game", 3600, "agents IA locaux (Ollama) sur les fonctions d'un ou plusieurs blocs"),
     "sync_tools": ("Mettre a jour les outils", "game", 60, "copie la derniere version des outils de rayman-rr (auto_match...)"),
@@ -213,6 +217,23 @@ def command(jid: str, game, p: dict) -> str:
                 parts.append(("misses", f"python {_t(game, 'missdb.py')} replay --all-games" + (" --dry-run" if p.get("dry_run") else "")))
             return _steps(jid, game, parts, p)
         return cmd
+    if jid == "auto_small_all":
+        # one game after the other (auto_match already uses every core); a game busy with another pipeline fails its
+        # step (its lock) and the next game goes on. "Arreter" stops the running game and keeps what it found.
+        mx, mn = int(p.get("max_size") or 28), int(p.get("min_size") or 0)
+        flags = f" --max-size {mx}" + (f" --min-size {mn}" if mn else "")
+        if p.get("jobs"):
+            flags += f" -j {int(p['jobs'])}"
+        if int(p.get("batch") or 0):
+            flags += f" --batch {int(p['batch'])}"
+        if float(p.get("max_minutes") or 0):
+            flags += f" --max-minutes {float(p['max_minutes'])}"
+        stop = _q(stop_file(jid, None).as_posix())
+        ready = [g for g in games.all_games() if g.ready and config.game_tool(g.path, "auto_match.py").exists()]
+        if not ready:
+            return "echo aucun jeu"
+        return _steps(jid, None, [(g.id, f"{_cd(g)} && AUTO_STOP_FILE={stop} python {_t(g, 'auto_match.py')}{flags}")
+                                  for g in ready], p)
     if jid == "moulinette":
         cmd = f"python {_q(MOULINETTE.as_posix())} --game {_q(game.id)}"
         if not p.get("push"):
@@ -575,7 +596,7 @@ def start_scheduler():
     threading.Thread(target=_scheduler, daemon=True).start()
 
 
-RESUMABLE = {"auto", "misses", "misses_all", "clone_all", "reuse_scan", "reuse_apply"}
+RESUMABLE = {"auto", "auto_small_all", "misses", "misses_all", "clone_all", "reuse_scan", "reuse_apply"}
 
 
 def resume(n: int, who: str = "") -> dict:

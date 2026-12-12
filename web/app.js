@@ -677,7 +677,7 @@ async function refreshQueue() {
   setHtml("jobsbox", jobsHtml());
   if (openLog) showLog(openLog, true);
 }
-const RESUMABLE = ["auto", "misses", "misses_all", "clone_all", "reuse_scan", "reuse_apply"];
+const RESUMABLE = ["auto", "auto_small_all", "misses", "misses_all", "clone_all", "reuse_scan", "reuse_apply"];
 function killNow(n) { if (confirm("Couper tout de suite, meme au milieu d'un commit ou d'un build ?")) cancelJob(n); }
 async function stopAfterStep(n) { const r = await api("stop_after_step", {n}); if (r.ok) { toast("La tache s'arretera a la fin de l'etape en cours"); refreshQueue(); } else if (r.error) toast(r.error, true); }
 async function resumeJob(n) { const r = await api("resume", {n}); if (r.n) { toast(`Reprise : tache #${r.n}`); refreshQueue(); } else if (r.error) toast(r.error, true); }
@@ -715,7 +715,7 @@ async function viewEngine() {
   h += `<div class="split"><div class="card"><h3>Jeux indexes (base d'empreintes)</h3><p class="hint">SDK = code Nintendo present dans 5 jeux ou plus. Unique = code propre au jeu.</p>
     <table><tr><th>Jeu</th><th class="num">Fonctions</th><th class="num">SDK</th><th class="num">Unique</th></tr>
     ${d.games.map(g => `<tr><td>${esc(g.title)}<div class="hint">${esc(g.studio)}</div></td><td class="num">${fmt(g.functions)}</td><td class="num">${fmt(g.sdk)}</td><td class="num">${fmt(g.unique)}</td></tr>`).join("")}</table>
-    <div class="btns" style="margin-top:10px"><button class="btn small sec" onclick="api('run',{id:'scan'}).then(r=>r.n&&toast('Indexation lancee'))">Re-indexer les empreintes</button><button class="btn small sec" title="compile les depots de decomps-externes/ (NitroSDK, pret...)" onclick="api('run',{id:'donors_index'}).then(r=>r.n&&toast('Indexation lancee'))">Indexer les decomps externes</button><button class="btn small sec" title="${esc(JD('dataset').desc)}" onclick="api('run',{id:'dataset'}).then(r=>r.n&&toast('Export lance'))">Exporter le jeu de donnees (LoRA)</button><button class="btn small sec" title="${esc(JD('examples').desc)}" onclick="api('run',{id:'examples'}).then(r=>r.n&&toast('Indexation lancee'))">Indexer les exemples pour l'IA</button><button class="btn small sec" title="${esc(JD('clone_all').desc)}" onclick="api('run',{id:'clone_all'}).then(r=>r.n&&toast('Clonage lance'))">Cloner les jumelles dans tous les jeux</button><button class="btn small sec" title="${esc(JD('misses_all').desc)}" onclick="api('run',{id:'misses_all'}).then(r=>r.n&&toast('Rejeu lance'))">Rejouer les essais rates dans tous les jeux</button></div></div>
+    <div class="btns" style="margin-top:10px"><button class="btn small sec" onclick="api('run',{id:'scan'}).then(r=>r.n&&toast('Indexation lancee'))">Re-indexer les empreintes</button><button class="btn small sec" title="compile les depots de decomps-externes/ (NitroSDK, pret...)" onclick="api('run',{id:'donors_index'}).then(r=>r.n&&toast('Indexation lancee'))">Indexer les decomps externes</button><button class="btn small sec" title="${esc(JD('dataset').desc)}" onclick="api('run',{id:'dataset'}).then(r=>r.n&&toast('Export lance'))">Exporter le jeu de donnees (LoRA)</button><button class="btn small sec" title="${esc(JD('examples').desc)}" onclick="api('run',{id:'examples'}).then(r=>r.n&&toast('Indexation lancee'))">Indexer les exemples pour l'IA</button><button class="btn small sec" title="${esc(JD('clone_all').desc)}" onclick="api('run',{id:'clone_all'}).then(r=>r.n&&toast('Clonage lance'))">Cloner les jumelles dans tous les jeux</button><button class="btn small sec" title="${esc(JD('misses_all').desc)}" onclick="api('run',{id:'misses_all'}).then(r=>r.n&&toast('Rejeu lance'))">Rejouer les essais rates dans tous les jeux</button><button class="btn small sec" title="${esc(JD('auto_small_all').desc)}" onclick="runSmallAll()">Auto-match des petites fonctions de tous les jeux</button></div></div>
     <div class="card"><h3>Moteurs partages entre jeux</h3><p class="hint">Fonctions identiques entre deux jeux, hors SDK : du code moteur reutilise. Un match dans un jeu = gratuit dans l'autre (niveau "Portable").</p>
     <table><tr><th>Jeu A</th><th>Jeu B</th><th class="num">Moteur commun</th><th class="num">SDK commun</th></tr>
     ${d.pairs.slice(0, 40).map(p => `<tr><td>${esc(p.a)}</td><td>${esc(p.b)}</td><td class="num"><b>${fmt(p.engine)}</b></td><td class="num hint">${fmt(p.sdk)}</td></tr>`).join("")}</table></div></div>`;
@@ -979,3 +979,13 @@ async function saveSettings() {
   }, 15000);
   setInterval(() => { if (!document.hidden) loadXP(); }, 60000);
 })();
+
+
+// Auto-match of the small functions of every game: asks for the size limit (bytes), 28 by default
+function runSmallAll() {
+  const v = prompt("Taille maximale des fonctions (octets) :", "28");
+  if (v === null) return;
+  const max_size = parseInt(v, 10);
+  if (!(max_size > 0)) { toast("Taille invalide"); return; }
+  api('run', {id: 'auto_small_all', params: {max_size}}).then(r => r.n && toast('Auto-match lance (<= ' + max_size + ' octets)'));
+}

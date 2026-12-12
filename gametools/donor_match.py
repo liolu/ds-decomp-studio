@@ -367,9 +367,13 @@ def donor_tools():
     return donors
 
 
+def _pp_out(dn, repo: str, rel: str, profile: str) -> str:
+    return str(dn.BUILD / "pp" / profile / repo / (rel + ".i.cpp" if rel.endswith(".cpp") else rel[:-2] + ".i.c"))
+
+
 def preprocessed(dn, repo: str, rel: str, profile: str, incs: str) -> str | None:
     """The donor file after the preprocessor (cached next to its object)."""
-    out = dn.BUILD / "pp" / profile / repo / (rel + ".i.cpp" if rel.endswith(".cpp") else rel[:-2] + ".i.c")
+    out = Path(_pp_out(dn, repo, rel, profile))
     with _pp_lock(out):
         return _preprocess(dn, repo, rel, profile, incs, out)
 
@@ -381,8 +385,24 @@ def _preprocess(dn, repo: str, rel: str, profile: str, incs: str, out: Path) -> 
         out.parent.mkdir(parents=True, exist_ok=True)
         cmd = (f'"{dn.MWCC_ROOT / version / "mwccarm.exe"}" -E {flags} {dn.COMMON} {dn.DEFINES} {incs} '
                f'"{dn.EXT / repo / rel}" -o "{out}"')
-        subprocess.run(cmd, shell=True, cwd=dn.EXT / repo, capture_output=True, timeout=60)
+        if not _run_preprocessor(cmd, dn.EXT / repo, out):
+            return None
     return out.read_text(encoding="latin-1") if out.exists() else None
+
+
+# Donor files whose preprocessing timed out: their candidates are skipped instead of stopping the whole step
+_PP_TIMED_OUT: set[str] = set()
+
+
+def _run_preprocessor(cmd: str, cwd: Path, out: Path) -> bool:
+    """Runs `mwccarm -E` (no shell, so a timeout kills mwccarm itself). False when it timed out."""
+    try:
+        subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=60)
+        return True
+    except subprocess.TimeoutExpired:
+        out.unlink(missing_ok=True)  # a half-written file must not be cached
+        _PP_TIMED_OUT.add(str(out))
+        return False
 
 
 def rename_map(dn, row, addr: int, target: bytes, syms: dict[int, str], our_name: str) -> tuple[dict, str]:
@@ -566,7 +586,8 @@ def _preprocess_internal(g: Path, path: str, version: str, flags: str, out: Path
         mwcc = am.MWCC_ROOT / version / "mwccarm.exe"
         base = pc.BASE_FLAGS.replace("-lang=c ", "-lang=c++ ") if path.endswith(".cpp") else pc.BASE_FLAGS
         cmd = f'"{mwcc}" -E {base} {flags} -i "{g / "include"}" "{g / path}" -o "{out}"'
-        subprocess.run(cmd, shell=True, cwd=g, capture_output=True, timeout=60)
+        if not _run_preprocessor(cmd, g, out):
+            return None
     return out.read_text(encoding="latin-1") if out.exists() else None
 
 
@@ -638,6 +659,9 @@ def try_one(dn, con, f, syms, log, licenses) -> tuple[str, str] | None:
             continue
         incs = con.execute("SELECT incs FROM repo WHERE repo=?", (repo,)).fetchone()[0]
         pre = preprocessed(dn, repo, rel, profile, incs)
+        if pre is None and _pp_out(dn, repo, rel, profile) in _PP_TIMED_OUT:
+            log(f"  {name}: {repo}:{dname} skipped (preprocessor timed out)")
+            continue
         why = runtime_calls(name, rename, pre, syms)
         if why:
             log(f"  {name}: {repo}:{dname} skipped ({why})")

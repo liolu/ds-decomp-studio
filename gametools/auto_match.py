@@ -1627,6 +1627,9 @@ def main():
                     help="Stop trying new functions after M minutes and keep what was found; a new run goes on from the cache (0 = no limit)")
     ap.add_argument("--multi", action="store_true",
                     help="Multi search: also try every compiler version with other optimisation flags (" + "/".join(MULTI_FLAGS) + ")")
+    ap.add_argument("--max-size", type=int, default=0, metavar="BYTES",
+                    help="Only functions of at most BYTES bytes (0 = no limit): the small ones cost least and match most")
+    ap.add_argument("--min-size", type=int, default=0, metavar="BYTES", help="Only functions of at least BYTES bytes")
     ap.add_argument("--names", help="Only these functions (comma separated), tried again even if cached")
     ap.add_argument("--neighbours", help="Only the callers and callees of these functions, tried again even if cached")
     args = ap.parse_args()
@@ -1667,6 +1670,10 @@ def main():
         if args.neighbours:
             focus |= neighbours(set(args.neighbours.split(",")))
         todo = [f for f in todo if f[0] in focus]
+    if args.max_size or args.min_size:
+        before = len(todo)
+        todo = [f for f in todo if f[1] >= args.min_size and (not args.max_size or f[1] <= args.max_size)]
+        print(f"Size {args.min_size}-{args.max_size or 'any'} bytes: {len(todo)} of {before} functions", flush=True)
     cached = load_cache()
     keys = {f[0]: cache_key(f) for f in todo}
     # A failure only counts for the profiles it was tried with: the ones added since (game prior, AUTO_EXTRA_PROFILES)
