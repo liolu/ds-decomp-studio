@@ -10,7 +10,7 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 ## Avancement des jeux
 
 <!-- games:start -->
-145 jeux, 129 publiés · 189604/1226895 fonctions matchées au total · mis à jour le 2026-12-12 par le bouton « Publier l'avancement sur GitHub » (onglet Jeux) ou `python studio.py progress`
+145 jeux, 129 publiés · 187506/1226895 fonctions matchées au total · mis à jour le 2026-12-12 par le bouton « Publier l'avancement sur GitHub » (onglet Jeux) ou `python studio.py progress`
 
 | Jeu | Version | Studio | Code matché | Fonctions | Sous les règles | ROM | Dépôt |
 |---|---|---|---|---|---|---|---|
@@ -58,7 +58,6 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | Thrillville | usa YTVE | Frontier Developments | `█░░░░░░░░░` 12.72% | 3683/9903 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/T/thrillville-off-the-rails) |
 | Code Lyoko | usa AL5E | Game Machine Studios | `█░░░░░░░░░` 11.46% | 2400/7474 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/C/code-lyoko) |
 | Spore Creatures | usa YSPE | Amaze Entertainment | `█░░░░░░░░░` 11.23% | 3723/12008 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/spore-creatures) |
-| Aliceds | jp YALJ |  | `█░░░░░░░░░` 11.20% | 2098/7090 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/G/gakuen-alice-waku-waku-happy-friends) |
 | Harvest Moon DS | usa ABCE | Marvelous | `█░░░░░░░░░` 10.45% | 2736/5133 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/harvest-moon-ds) |
 | Harvest Moon DS | usa ABCE |  | `█░░░░░░░░░` 10.38% | 2719/5133 | — | ✅ | local (pas encore de match) |
 | Harvest Moon DS | usa ABCE |  | `█░░░░░░░░░` 10.38% | 2719/5133 | — | ✅ | local (pas encore de match) |
@@ -90,6 +89,7 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | Wheelfortune | usa BW7E | Griptonite Games | `░░░░░░░░░░` 0.38% | 51/7389 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/W/wheel-of-fortune) |
 | Advance Wars - Days of Ruin | usa YW2E |  | `░░░░░░░░░░` 0.00% | 0/10500 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/A/advance-wars-days-of-ruin) |
 | Advancewarsp | eu AWRP |  | `░░░░░░░░░░` 0.00% | 0/7497 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/A/advance-wars-dual-strike) |
+| Aliceds | jp YALJ |  | `░░░░░░░░░░` 0.00% | 0/7090 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/G/gakuen-alice-waku-waku-happy-friends) |
 | Aoe_Myth | eu CEPP |  | `░░░░░░░░░░` 0.00% | 0/15730 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/A/age-of-empires-mythologies) |
 | Blue Dragon - Awakened Shadow | eu YBUP |  | `░░░░░░░░░░` 0.00% | 0/11800 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/B/blue-dragon-awakened-shadow-europe) |
 | Blue Dragon - Awakened Shadow | fra YBUF |  | `░░░░░░░░░░` 0.00% | 0/11800 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/B/blue-dragon-awakened-shadow-france) |
