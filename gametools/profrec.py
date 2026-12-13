@@ -61,14 +61,49 @@ def clean_orphans() -> list[str]:
     return gone
 
 
+def unpack(prof: dict, mods: dict[str, Path], want: set | None, dry: bool) -> list[str]:
+    """Drop the datagen files (src/data/<mod>_data_<addr>.c, .data only) that hold -profile name records of
+    not-yet-matched functions: the record must be a file of its own (profrec) so that integrating the function
+    releases it; otherwise the function's TU overlaps the datagen file and dsd refuses the build (r59 2026-12-13:
+    10 VXmovie_* functions of ov110, whose names sat 2-4 per file). Run datagen afterwards for the other bytes."""
+    gone = []
+    for n, f in mods.items():
+        if want and n not in want:
+            continue
+        b, base = image(n, f)
+        # a real record holds its function's name (r59: a function named `h` gave a 2-byte "record" in a table)
+        recs = [tuple(v["rec"]) for k, v in prof.items() if len(k) > 1 and 0 <= v["rec"][0] - base < len(b)
+                and b[v["rec"][0] - base:v["rec"][1] - base].split(b"\0", 1)[0] == k.encode("latin-1", "replace")]
+        d = f / "delinks.txt"
+        t = d.read_text(encoding="utf-8")
+        mine = []
+        for m in re.finditer(r"\n(src/data/" + re.escape(n) + r"_data_[0-9a-f]+\.c):\n((?:[ \t]+\S.*\n?)*)", t):
+            secs = SECTION.findall(m.group(2))
+            if not secs or any(sc != ".data" for sc, _s, _e in secs):
+                continue
+            if any(int(s, 16) < re_ and rs < int(e, 16) for _sc, s, e in secs for rs, re_ in recs):
+                mine.append(m.group(1))
+        gone += mine
+        if mine and not dry:
+            for rel in mine:
+                t = re.sub(r"\n" + re.escape(rel) + r":\n(?:[ \t]+\S.*\n?)*", "\n", t)
+                (ROOT / rel).unlink(missing_ok=True)
+            d.write_text(t.rstrip("\n") + "\n", encoding="utf-8", newline="\n")
+    print(f"unpack: {len(gone)} datagen file(s) held -profile records: {' '.join(gone)}")
+    return gone
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mods", default="")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--unpack", action="store_true", help="first drop datagen files that hold -profile records")
     a = ap.parse_args()
     prof = json.loads((ROOT / "build" / "profnames.json").read_text(encoding="utf-8"))
     mods = modules()
     want = set(a.mods.split(",")) if a.mods else None
+    if a.unpack:
+        unpack(prof, mods, want, a.dry_run)
     taken = {}
     for n, f in mods.items():
         taken[n] = [(int(s, 16), int(e, 16)) for _sc, s, e in

@@ -17,13 +17,15 @@ for cfg in sorted((ROOT / "config" / VERSION / "arm9" / "overlays").glob("ov*/de
     head = cfg.read_text(encoding="utf-8").split("\n\n")[0]
     base = int(re.search(r"start:0x([0-9a-f]+)", head).group(1), 16)
     b = (ROOT / "extract" / VERSION / "arm9_overlays" / (cfg.parent.name + ".bin")).read_bytes()
-    mods.append((base, base + len(b), b))
+    mods.append((base, base + len(b), b, cfg.parent.name))
 ok = bad = 0
 for n, v in d.items():
     s, e = v["rec"]
     r = (e + 3) // 4 * 4
     v.pop("end4", None)
-    m = next((m for m in mods if m[0] <= s and r <= m[1]), None)
+    # overlays share addresses: the record's own overlay is the one named in its function's old name (func_ovNNN_)
+    own = re.match(r"func_(ov\d+)_", v.get("old") or "")
+    m = next((m for m in mods if m[0] <= s and r <= m[1] and (not own or m[3] == own.group(1))), None)
     if m is None or any(m[2][e - m[0]:r - m[0]]):
         bad += 1
         continue

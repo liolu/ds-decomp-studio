@@ -297,6 +297,14 @@ def find(build_output: str) -> list[dict]:
         for f in [p.relative_to(ROOT).as_posix() for p in (ROOT / "src").rglob(Path(stem).name + ".*")]:
             if f.endswith((".c", ".cpp", ".s")):
                 add(f, "undefined symbol at link")
+    # `Multiply-defined: "x" in A.o` / `Previously defined in B.o`: a new file redefines a helper another unit
+    # already defines (r59: __ull2dec.c carried __rounddec, also in ansi_fp.o). Blame the src/auto|donor side.
+    for m in re.finditer(r'Multiply-defined: "([^"]+)" in (\S+?)\.o', re.sub(r"\x1b\[[0-9;]*m", "", build_output)):
+        if m.group(1).startswith(".dwarf"):
+            continue
+        for f in [p.relative_to(ROOT).as_posix() for p in (ROOT / "src").rglob(Path(m.group(2)).name + ".*")]:
+            if f.endswith((".c", ".cpp", ".s")):
+                add(f, f"multiply-defined {m.group(1)} at link")
     all_files = [(f, s, e) for mod in modules() for f, s, e in complete_files(mod["delinks"])]
     for m in re.finditer(r"Symbol '(\S+)' at 0x([0-9a-f]+) in (.+?) (is .*)", build_output):
         addr = int(m.group(2), 16)
