@@ -10,13 +10,13 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 ## Avancement des jeux
 
 <!-- games:start -->
-154 jeux, 138 publiés · 199166/1295762 fonctions matchées au total · mis à jour le 2026-12-14 par le bouton « Publier l'avancement sur GitHub » (onglet Jeux) ou `python studio.py progress`
+154 jeux, 138 publiés · 199169/1295762 fonctions matchées au total · mis à jour le 2026-12-14 par le bouton « Publier l'avancement sur GitHub » (onglet Jeux) ou `python studio.py progress`
 
 | Jeu | Version | Studio | Code matché | Fonctions | Sous les règles | ROM | Dépôt |
 |---|---|---|---|---|---|---|---|
 | Tom and Jerry Tales | eu AJTP | Sensory Sweep | `██████████` 99.96% | 1929/1930 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/T/tom-and-jerry-tales) |
 | Tom and Jerry Tales | usa AJTE |  | `██████████` 99.96% | 1929/1930 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/T/tom-and-jerry-tales-usa) |
-| Heroes of Mana | eu AHEP | Brownie Brown | `█████████░` 90.77% | 8892/9251 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/heroes-of-mana) |
+| Heroes of Mana | eu AHEP | Brownie Brown | `█████████░` 90.81% | 8895/9251 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/heroes-of-mana) |
 | LEGO Star Wars II | usa AL7E |  | `████████░░` 77.71% | 4481/4762 | — | ✅ | local (pas encore de match) |
 | LEGO Star Wars II | usa AL7E |  | `████████░░` 76.97% | 4476/4762 | — | ✅ | local (pas encore de match) |
 | LEGO Star Wars II | usa AL7E |  | `███████░░░` 74.33% | 4443/4762 | — | ✅ | local (pas encore de match) |
