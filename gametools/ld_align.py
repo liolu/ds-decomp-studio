@@ -12,6 +12,11 @@ For every `config/**/delinks.txt` entry whose .text range starts at 2 mod 4, and
 It also injects absolute linker symbols listed in config/<version>/arm9/lcf_symbols.txt (`NAME = VALUE;` per line,
 e.g. the NitroSDK `SDK_IRQ_STACKSIZE = 0x320;` / `SDK_SYS_STACKSIZE = 0xe60;` that the original lcf defined and
 OS code loads from its literal pool) right after `SECTIONS {`.
+It also drops dead out-of-line copies (deadstrip): mwcc always emits an inline C++ member function (a destructor
+inlined at every return) as an extra `.text` section of its own, which the original link dead-stripped and our
+`-nodead` link keeps (HoM func_ov123_020d4b78: `Vec::~Vec`, 0x18 bytes, the overlay shifts). When a source
+object's `.text` sections are larger than its delinks range and removing the ones nothing references makes it
+exactly that size, the copy is linked with those sections emptied. Objects that already fit are never touched.
 Then it runs the linker command with the lcf / @objects arguments replaced. Nothing to do -> runs it unchanged.
 Inputs are never modified (no ninja dirty loop).
 """
@@ -66,6 +71,75 @@ def set_text_align(src: Path, dst: Path, align: int):
     dst.write_bytes(bytes(b))
 
 
+def elf(b):
+    shoff, = struct.unpack_from('<I', b, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from('<HHH', b, 0x2E)
+    secs = []
+    for i in range(shnum):
+        h = shoff + i * shentsize
+        name, typ, flags, _a, off, size, link, info, align, entsize = struct.unpack_from('<10I', b, h)
+        secs.append({'h': h, 'name_off': name, 'type': typ, 'flags': flags, 'off': off, 'size': size, 'link': link,
+                     'info': info, 'align': align, 'entsize': entsize})
+    st = secs[shstrndx]['off']
+    for x in secs:
+        x['name'] = bytes(b[st + x['name_off']:b.index(0, st + x['name_off'])]).decode('latin-1')
+    return secs
+
+
+def dead_sections(path: Path, want: int):
+    """Indexes of extra code sections to empty so that the object's code is `want` bytes, or None."""
+    b = path.read_bytes()
+    if b[:4] != b'\x7fELF':
+        return None
+    secs = elf(b)
+    code = [i for i, x in enumerate(secs) if x['type'] == 1 and x['flags'] & 4 and x['name'] == '.text']
+
+    def total(idx):
+        t = 0
+        for i in idx:
+            a = max(secs[i]['align'], 1)
+            t = (t + a - 1) // a * a + secs[i]['size']
+        return t
+    if len(code) < 2 or total(code) <= want:
+        return None
+    symtab = next((x for x in secs if x['type'] == 2), None)
+    if symtab is None:
+        return None
+    nsym = symtab['size'] // 16
+    sym_sec = [struct.unpack_from('<IIIBBH', b, symtab['off'] + k * 16)[5] for k in range(nsym)]
+    referenced = set()
+    for x in secs:
+        if x['type'] not in (4, 9) or x['info'] >= len(secs):
+            continue
+        target = secs[x['info']]
+        if target['name'].startswith('.debug') or not target['flags'] & 2:  # debug info does not keep code alive
+            continue
+        ent = 12 if x['type'] == 4 else 8
+        for o in range(x['off'], x['off'] + x['size'], ent):
+            k = struct.unpack_from('<I', b, o + 4)[0] >> 8
+            if k < nsym and sym_sec[k] != x['info']:
+                referenced.add(sym_sec[k])
+    dead = [i for i in code[1:] if i not in referenced]
+    keep = [i for i in code if i not in dead]
+    return dead if dead and total(keep) == want else None
+
+
+def strip_sections(src: Path, dst: Path, dead: list):
+    """Copy an object with some sections (and their relocations) emptied: size 0, symbols in them size 0."""
+    b = bytearray(src.read_bytes())
+    secs = elf(b)
+    for i in dead:
+        struct.pack_into('<I', b, secs[i]['h'] + 20, 0)
+    for x in secs:
+        if x['type'] in (4, 9) and x['info'] in dead:
+            struct.pack_into('<I', b, x['h'] + 20, 0)
+        if x['type'] == 2:
+            for o in range(x['off'], x['off'] + x['size'], 16):
+                if struct.unpack_from('<H', b, o + 14)[0] in dead:
+                    struct.pack_into('<II', b, o + 4, 0, 0)  # st_value, st_size
+    dst.write_bytes(bytes(b))
+
+
 def main():
     cmd = sys.argv[1:]
     lcf_i = next((i for i, a in enumerate(cmd) if a.endswith('.lcf')), None)
@@ -93,7 +167,15 @@ def main():
     symfile = Path('config') / lcf.parent.name / 'arm9' / 'lcf_symbols.txt'
     extra = [l.strip() for l in symfile.read_text(encoding='utf-8').splitlines()
              if l.strip() and not l.strip().startswith('#')] if symfile.exists() else []
-    if not aligns and not extra:
+    paths0 = [p.strip().strip('"') for p in objfile.read_text(encoding='utf-8').splitlines() if p.strip()]
+    dead = {}
+    for p in paths0:
+        name = Path(p).name
+        if name in rng and Path(p).exists():
+            d = dead_sections(Path(p), rng[name][1] - rng[name][0])
+            if d:
+                dead[name] = d
+    if not aligns and not extra and not dead:
         sys.exit(subprocess.call(cmd))
     # a symbol inside a data object (struct field named by matched C, prototypes/fieldgap.py) goes right after that
     # object in the lcf: mwld binds an absolute symbol set outside a section to an arbitrary one (dsd check symbols)
@@ -124,9 +206,14 @@ def main():
     new_paths = []
     for p in paths:
         name = Path(p.strip('"')).name
-        if name in aligns:
+        if name in aligns or name in dead:
             dst = out / name
-            set_align(Path(p.strip('"')), dst, aligns[name])
+            src = Path(p.strip('"'))
+            if name in dead:
+                strip_sections(src, dst, dead[name])
+                src = dst
+            if name in aligns:
+                set_align(src, dst, aligns[name])
             new_paths.append(f'"{dst}"')
         else:
             new_paths.append(p)
@@ -147,6 +234,8 @@ def main():
     (out / objfile.name).write_text('\n'.join(new_paths) + '\n', encoding='utf-8')
     cmd[lcf_i] = str(out / lcf.name)
     cmd[obj_i] = '@' + str(out / objfile.name)
+    if dead:
+        print(f'ld_align: dead out-of-line copies emptied in {" ".join(sorted(dead))}', file=sys.stderr)
     if need:
         print(f'ld_align: {len(need)} object(s) at halfword alignment: {" ".join(sorted(need))}', file=sys.stderr)
     sys.exit(subprocess.call(cmd))
