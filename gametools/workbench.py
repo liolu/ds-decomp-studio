@@ -43,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import project  # noqa: E402
 import probe_compiler as pc  # noqa: E402
 import missdb  # noqa: E402
+import thunkobj  # noqa: E402
 import auto_match as am  # noqa: E402
 from fakematch import fake_match  # noqa: E402
 import coderules  # noqa: E402
@@ -406,6 +407,12 @@ def compile_one(source: str, profile: str) -> tuple[bytes | None, str, Path | No
                        shell=True)
     msg = ((r.stdout or "") + (r.stderr or "")).strip()
     obj = t / "f.o"
+    th = thunkobj.marker(source) if obj.exists() and r.returncode == 0 else None
+    if th:  # C++ this-adjusting thunk: the build cuts the object down to the thunk (tools/thunkobj.py)
+        try:
+            thunkobj.rewrite(obj, obj, *th)
+        except SystemExit as e:
+            msg += f"\nthunkobj: {e}"
     return (obj.read_bytes() if obj.exists() and r.returncode == 0 else None), msg, (obj if obj.exists() else None), tmp
 
 
@@ -482,7 +489,7 @@ def judge(name: str, source: str, profile: str | None = None) -> dict:
                     r = {"status": "compile", "match": False, "profile": prof,
                          "errors": f"{name} is not in the object (renamed? static?)"}
                 else:
-                    bad, n = pc.compare_thumb(target, cand, addr) if thumb else pc.compare(target, cand)
+                    bad, n = pc.compare_thumb(target, cand, addr) if thumb else pc.compare(target, cand, pc.branch_relocs(obj, name))
                     st = "match" if bad == 0 else ("near" if len(cand) == size else "size")
                     r = {"status": st, "match": bad == 0, "profile": prof, "diffs": bad, "total": n,
                          "size": len(cand), "target_size": size}

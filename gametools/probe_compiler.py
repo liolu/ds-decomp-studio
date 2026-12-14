@@ -79,8 +79,41 @@ def compiled_function(obj: Path, name: str) -> bytes | None:
     return None
 
 
-def compare(target: bytes, cand: bytes) -> tuple[int, int]:
-    """Returns (differing instructions, total). Masks bl targets and the literal pool."""
+def branch_relocs(obj: Path, name: str) -> set:
+    """Word indexes of NAME whose `b`/`bl` offset the object relocates (R_ARM_PC24/CALL/JUMP24): a tail call `b func`
+    to an external symbol holds 0 until the link (HoM r60 thunks: `b TARGET`), so compare() masks it like a bl."""
+    d = obj.read_bytes()
+    shoff, = struct.unpack_from("<I", d, 0x20)
+    shentsize, shnum, _shstrndx = struct.unpack_from("<HHH", d, 0x2E)
+    secs = [struct.unpack_from("<IIIIIIIIII", d, shoff + i * shentsize) for i in range(shnum)]
+    hit = None
+    for s in secs:
+        if s[1] != 2:
+            continue
+        strtab = secs[s[6]]
+        for i in range(s[5] // 16):
+            st_name, st_value, st_size, _info, _other, st_shndx = struct.unpack_from("<IIIBBH", d, s[4] + i * 16)
+            end = d.index(b"\0", strtab[4] + st_name)
+            if d[strtab[4] + st_name:end].decode(errors="replace") == name and 0 < st_shndx < shnum:
+                hit = (st_shndx, st_value, st_size)
+    if hit is None:
+        return set()
+    sh, val, size = hit
+    out = set()
+    for s in secs:
+        if s[1] not in (4, 9) or s[7] != sh:
+            continue
+        ent = 12 if s[1] == 4 else 8
+        for o in range(s[4], s[4] + s[5], ent):
+            r_off, r_info = struct.unpack_from("<II", d, o)
+            if (r_info & 0xFF) in (1, 28, 29) and val <= r_off < val + size:
+                out.add((r_off - val) // 4)
+    return out
+
+
+def compare(target: bytes, cand: bytes, relocated: set = frozenset()) -> tuple[int, int]:
+    """Returns (differing instructions, total). Masks bl targets, the literal pool, and the `b` words in RELOCATED
+    (branch_relocs: a b to an external symbol)."""
     n = len(target) // 4
     if len(cand) != len(target):
         return (n, n)
@@ -100,7 +133,7 @@ def compare(target: bytes, cand: bytes) -> tuple[int, int]:
             a = 0xEB000000
         if (b & 0xFE000000) == 0xFA000000:  # mwcc emits blx itself for a callee it knows is Thumb
             b = 0xEB000000
-        if (a & 0x0F000000) == 0x0B000000:  # bl: only compare condition/opcode
+        if (a & 0x0F000000) == 0x0B000000 or (i in relocated and (a & 0x0F000000) == 0x0A000000):  # bl, relocated b
             a &= 0xFF000000
             b &= 0xFF000000
         if a != b:
