@@ -20,6 +20,7 @@ access that was vague now moves freely); in that case keep the padding and add `
 order must stay (technique volatile-bitfield-chain).
 Technique id: alias-object-size. Origin: Heroes of Mana r59 b6 / b1b (2026-12-09).
 """
+import struct
 import re
 import sys
 import tempfile
@@ -56,17 +57,33 @@ def real_size(name: str):
     return None
 
 
+def symbol_bytes(obj: Path, sym: str, n: int) -> bytes:
+    """N bytes of SYM read from its OWN section (st_shndx). Before 2026-12-14 the probe was read from the first
+    .rodata/.data section long enough: on a -profile function that is the __PROFILE_ENTRY name string (TrsModeSet:
+    `sizeof 0x4d737254` = "TrsM"), so every aliaspad run on a -profile function padded and judged nothing (HoM r60 c8)."""
+    b = obj.read_bytes()
+    shoff, = struct.unpack_from('<I', b, 0x20)
+    shentsize, shnum, _ = struct.unpack_from('<HHH', b, 0x2E)
+    shs = [struct.unpack_from('<IIIIIIIIII', b, shoff + i * shentsize) for i in range(shnum)]
+    st = next(s for s in shs if s[1] == 2)
+    strt = shs[st[6]]
+    for k in range(st[5] // 16):
+        nm, v, _sz, _info, _oth, shn = struct.unpack_from('<IIIBBH', b, st[4] + 16 * k)
+        s = strt[4] + nm
+        if b[s:b.index(b'\0', s)].decode(errors='replace') == sym:
+            sec = shs[shn]
+            return b[sec[4] + v: sec[4] + v + n]
+    raise KeyError(sym)
+
+
 def sizeofs(src: Path, types: list[str]) -> dict[str, int]:
     text = src.read_text(encoding='utf-8')
     probe = text + '\nconst unsigned int __aliaspad_probe[] = {' + ', '.join(f'sizeof({t})' for t in types) + '};\n'
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / src.name
         f.write_text(probe, encoding='utf-8')
-        elf = ehsplit.read_elf(ehsplit.compile_obj(f, Path(tmp)))
-    off = elf['_symvals']['__aliaspad_probe']
-    data = next(s['data'] for k, s in elf.items() if k.startswith('.rodata') or k == '.data'
-                if isinstance(s, dict) and len(s.get('data', b'')) >= off + 4 * len(types))
-    return {t: int.from_bytes(data[off + 4 * i: off + 4 * i + 4], 'little') for i, t in enumerate(types)}
+        data = symbol_bytes(ehsplit.compile_obj(f, Path(tmp)), '__aliaspad_probe', 4 * len(types))
+    return {t: int.from_bytes(data[4 * i: 4 * i + 4], 'little') for i, t in enumerate(types)}
 
 
 def main() -> None:
