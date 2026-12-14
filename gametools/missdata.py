@@ -18,6 +18,7 @@ import json
 import re
 import struct
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -383,23 +384,36 @@ def integrate(found, imgs: dict, log=print) -> list[str]:
         return []
     files = sorted({imgs[m].cfg / "delinks.txt" for m in imgs})
 
+    def write(p: Path, data: bytes) -> None:
+        # Windows can refuse to open a file for a moment (antivirus, indexer, a reader in another process:
+        # "[Errno 22] Invalid argument"): retry instead of leaving the game half changed
+        for i in range(8):
+            try:
+                p.write_bytes(data)
+                return
+            except OSError:
+                if i == 7:
+                    raise
+                time.sleep(0.5 * (i + 1))
+
     def attempt(group):
         saved = {p: p.read_bytes() for p in files}
         journal_begin(files)
-        created = []
+        created = [ROOT / rel for _m, _n, rel, _s, _e in group]
+        journal_created(created)  # before writing: a crash halfway leaves no orphan file (skipped forever after)
+        entries = {}
         for mod, _n, rel, src, entry in group:
             p = ROOT / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(src, encoding="utf-8", newline="\n")
-            created.append(p)
-            dl = imgs[mod].cfg / "delinks.txt"
-            dl.write_text(dl.read_text(encoding="utf-8").rstrip("\n") + "\n" + entry, encoding="utf-8", newline="\n")
-        journal_created(created)
+            write(p, src.encode("utf-8"))
+            entries.setdefault(imgs[mod].cfg / "delinks.txt", []).append(entry)
+        for dl, es in entries.items():  # one write per delinks.txt, not one per object
+            write(dl, (saved[dl].decode("utf-8").replace("\r\n", "\n").rstrip("\n") + "\n" + "".join(es)).encode("utf-8"))
         if find_culprits.rom_ok(find_culprits.build()):
             journal_end()
             return True
         for p, b in saved.items():
-            p.write_bytes(b)
+            write(p, b)
         for p in created:
             p.unlink(missing_ok=True)
         journal_end()

@@ -58,7 +58,7 @@ GAME = GAME_CFG.get("game") or _game_name()
 DSD_VERSION = 'v0.12.1'
 # game.toml: dsd = "dsi-enhanced" -> the dsd fork with DSi-enhanced (SDK 5) ROM support and init/delink fixes
 # (github.com/liolu/ds-decomp, branch dsi-enhanced), downloaded from its releases into the same ./dsd file
-DSD_DSI_VERSION = 'v0.12.1-dsi.1'
+DSD_DSI_VERSION = 'v0.12.1-dsi.2'
 DSD_TOOL = "dsd-dsi" if GAME_CFG.get("dsd") == "dsi-enhanced" else "dsd"
 DSD_WANTED = DSD_DSI_VERSION if DSD_TOOL == "dsd-dsi" else DSD_VERSION
 WIBO_VERSION = '1.2.0' if sys.platform == 'darwin' else '0.6.16'
