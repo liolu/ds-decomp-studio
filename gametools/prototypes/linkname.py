@@ -99,7 +99,7 @@ def plan(name: str, src: str, prof: str, tab, names) -> tuple[dict, list[str], s
         return {}, [], "compile failed: " + msg[:200]
     defined = set(re.findall(r"^[A-Za-z_][\w \t\*]*?\b(\w+)\s*\([^;]*\)\s*\{", body, re.M))
     tgt = {f - addr: (k, to, mod) for f, k, to, mod in wb.relocs_in(addr, addr + 0x100000)}
-    ren, lcf = {}, []
+    ren, lcf, swap = {}, [], {}
     size = next((x.get("size") for x in [wb.function(name)]), 0) or 0
     rel = obj_relocs(obj)
     consts = constant_diffs(_b, addr, size, {o for o, _t, _s in rel}, set(tgt)) if _b and size else []
@@ -108,6 +108,14 @@ def plan(name: str, src: str, prof: str, tab, names) -> tuple[dict, list[str], s
         # SDK_* linker constants live in dtcm/itcm symbols.txt (SDK_AUTOLOAD_DTCM_START) but are only defined at link
         # when lcf_symbols.txt names them: "known" is not enough for them
         known = sym in lcfnames if sym.startswith("SDK_") else sym in names
+        if known and not sym.startswith("SDK_") and off in tgt:
+            # a known name at the wrong pool slot: the target relocation names another symbol (HoM
+            # func_ov123_0207086c: two stores whose variables are swapped -> pool words swapped, 5 bytes)
+            _k, to, mod = tgt[off]
+            other = tab.get((module_ov(mod), to)) or tab.get((None, to))
+            if other and other[0] != sym:
+                swap[sym] = other[0]
+            continue
         if known or sym in defined or sym.startswith((".", "@")) or sym in ren or re.search(
                 r"^(?!extern)(?:static\s+)?[A-Za-z_][\w \t\*]*\b" + re.escape(sym) + r"\s*(?:\[[^\]]*\])*\s*[=;]", body, re.M):
             continue
@@ -131,12 +139,23 @@ def plan(name: str, src: str, prof: str, tab, names) -> tuple[dict, list[str], s
         elif not new:
             lcf.append(f"{sym} = 0x{to:08x};")
     tmp.cleanup()
+    # only a permutation of names the source uses is safe to apply as a rename (a swap, a 3-cycle...): the bytes
+    # stay the same and the pool words then follow the game; anything else is reported, not applied
+    if swap and set(swap) == set(swap.values()):
+        ren.update({k: v for k, v in swap.items()})
+    elif swap:
+        consts.append("pool words name other symbols: " + ", ".join(f"{a} -> {b}" for a, b in swap.items()))
     return ren, lcf, ("literal pool constants differ: " + "; ".join(consts)) if consts else ""
 
 
 def apply(path: Path, ren: dict, lcf: list[str]):
     t = path.read_text(encoding="utf-8-sig")
-    for old, new in ren.items():
+    cyc = {k: v for k, v in ren.items() if v in ren}  # swapped names: rename through placeholders, keep declarations
+    for i, k in enumerate(cyc):
+        t = re.sub(r"\b" + re.escape(k) + r"\b", f"@@LINKNAME{i}@@", t)
+    for i, k in enumerate(cyc):
+        t = t.replace(f"@@LINKNAME{i}@@", cyc[k])
+    for old, new in ((o, n) for o, n in ren.items() if o not in cyc):
         if re.search(r"\b" + re.escape(new) + r"\b", t):
             # both names in the file (the draft declared the right one too): drop the old declaration line
             t = re.sub(r"^[^\n;{}]*\b" + re.escape(old) + r"\b[^\n;{}]*;\n", "", t, count=1, flags=re.M)

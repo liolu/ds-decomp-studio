@@ -1489,6 +1489,9 @@ def integrate(found: list[tuple[str, int, int, str]]) -> list[Path]:
             prof = source[len(MARKER):].split("*/")[0].strip() if source.startswith(MARKER) else \
                 f"{COMPILERS[0][0]} {COMPILERS[0][1]}".strip()
             extra += bssown.claim(name, addr, source, prof, DELINKS, ROOT)
+        if source.startswith(MARKER) and "-Cpp_exceptions on" in source.split("\n", 1)[0]:
+            import ehown  # its .exceptix entry / .exception record come out of the exception data arrays
+            extra += ehown.claim(name, addr, source, source[len(MARKER):].split("*/")[0].strip(), DELINKS, ROOT)
         if ctor is not None:
             extra += "    .ctor       start:0x%08x end:0x%08x\n" % (ctor, ctor + 4)
             # dsd names the .ctor word `.p__sinit_X`, not a C name: take the name the source gives it

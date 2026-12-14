@@ -812,7 +812,8 @@ def cmd_commit(a) -> None:
         import profrec  # record files given back to their (now matched) function
         import bssown  # bss files cut by a function-local static (auto_match.integrate)
         paths = [p["file"] for p in pend] + [f"config/{project.VERSION}"] + profrec.clean_orphans() + \
-            bssown.clean_orphans(ROOT, sorted((ROOT / "config" / project.VERSION).rglob("delinks.txt")))
+            bssown.clean_orphans(ROOT, sorted((ROOT / "config" / project.VERSION).rglob("delinks.txt"))) + \
+            __import__("ehown").clean_orphans(ROOT, sorted((ROOT / "config" / project.VERSION).rglob("delinks.txt")))
         names = [p["name"] for p in pend]
         if names:
             who = ", ".join(sorted({p.get("who") or "workbench" for p in pend}))

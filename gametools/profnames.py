@@ -6,6 +6,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project  # noqa: E402  (any version: config/<ver>, extract/<ver>)
 V = project.VERSION
 ov_dir = Path(f'config/{V}/arm9/overlays'); res = {}
+_pe = re.search(r'^__PROFILE_ENTRY kind:function\S* addr:0x([0-9a-f]+)', Path(f'config/{V}/arm9/symbols.txt').read_text(errors='replace'), re.M)
+PROFILE_ENTRY = int(_pe.group(1), 16) if _pe else 0x0200fb24
 for d in sorted(ov_dir.glob('ov*')):
     sym = (d / 'symbols.txt').read_text(errors='replace'); head = (d / 'delinks.txt').read_text().split('\n\n', 1)[0]
     base = int(re.search(r'start:0x([0-9a-f]+)', head).group(1), 16)
@@ -19,12 +21,20 @@ for d in sorted(ov_dir.glob('ov*')):
     funcs.sort()
     import bisect
     starts = [f[0] for f in funcs]
-    loads = collections.defaultdict(list)
-    for m in re.finditer(r'^from:0x([0-9a-f]+) kind:load to:0x([0-9a-f]+)', (d / 'relocs.txt').read_text(), re.M):
+    loads = collections.defaultdict(list); profiled = set()
+    rel = (d / 'relocs.txt').read_text()
+    for m in re.finditer(r'^from:0x([0-9a-f]+) kind:load to:0x([0-9a-f]+)', rel, re.M):
         fa, to = int(m.group(1), 16), int(m.group(2), 16)
         i = bisect.bisect_right(starts, fa) - 1
         if i >= 0 and fa < funcs[i][0] + funcs[i][1] and ds <= to < de: loads[funcs[i][2]].append(to)
+    # only a function that calls __PROFILE_ENTRY has a record: without this test the first string a plain function
+    # loads became its "name" (HoM: func_ov004_020b9a20 -> null, func_ov112_020e9978 -> i, func_ov121_020ef838 -> h)
+    for m in re.finditer(r'^from:0x([0-9a-f]+) kind:arm_call\S* to:0x([0-9a-f]+)', rel, re.M):
+        if int(m.group(2), 16) == PROFILE_ENTRY:
+            i = bisect.bisect_right(starts, int(m.group(1), 16)) - 1
+            if i >= 0: profiled.add(funcs[i][2])
     for a, s, nm in funcs:
+        if nm not in profiled: continue
         for to in loads.get(nm, [])[:1]:   # the first data pool load is the profile record
             o = to - base
             m = re.match(rb'([A-Za-z_][\w:~<>,\*&]*)\x00', rom[o:o + 128])
