@@ -188,6 +188,20 @@ def fix_source(text, tab=None, lcf=None):
     # fails with `Undefined : "MATH_QSort"` (HoM r59 func_ov112_020e72cc). When NAME is no symbol of the version,
     # drop the define and call the placeholder; when it is one, keep the define out and call NAME.
     names = {v[0] for v in tab.values()}
+    # C++ source (a .c the tools build as C++, or a .cpp): a file-level prototype of a C symbol of the game gets
+    # extern "C", else its name is mangled and the link fails (HoM r59 func_ov123_020d13a8: func_ov123_020d2758(void*))
+    try:
+        import auto_match
+        cpp = auto_match.is_cpp_source(text)
+    except Exception:
+        cpp = False
+    if cpp:
+        for m in list(re.finditer(r'(?m)^(?!extern "C")(?:extern\s+)?[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{]*\)\s*;', text)):
+            if m.group(1) in names:
+                new = add_extern_c(text, m.group(1))
+                if new:
+                    text = new
+                    notes.append(f'extern "C" {m.group(1)}')
     for m in list(re.finditer(r'(?m)^#define\s+((?:func|data)_(?:ov\d+_)?[0-9a-f]{8})\s+([A-Za-z_]\w*)\s*\n', text)):
         ph, real = m.group(1), m.group(2)
         text = text.replace(m.group(0), '', 1)

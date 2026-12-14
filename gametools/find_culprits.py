@@ -292,11 +292,13 @@ def find(build_output: str) -> list[dict]:
         add(m.group(1), f"overlaps {m.group(2)} (delink)")
         add(m.group(2), f"overlaps {m.group(1)} (delink)")
     # Link errors: `Undefined : "x"` then `Referenced from "y" in X.o` (a stale name the agent used)
-    for m in re.finditer(r'Referenced from "[^"]+" in (\S+?)\.o', re.sub(r"\x1b\[[0-9;]*m", "", build_output)):
-        stem = m.group(1).replace("\\", "/")
+    for m in re.finditer(r'(?:Undefined\s*:\s*"([^"]+)"\s*)?Referenced from "[^"]+" in (\S+?)\.o',
+                         re.sub(r"\x1b\[[0-9;]*m", "", build_output)):
+        stem = m.group(2).replace("\\", "/")
+        why = f"undefined symbol at link: {m.group(1)}" if m.group(1) else "undefined symbol at link"
         for f in [p.relative_to(ROOT).as_posix() for p in (ROOT / "src").rglob(Path(stem).name + ".*")]:
             if f.endswith((".c", ".cpp", ".s")):
-                add(f, "undefined symbol at link")
+                add(f, why)
     # `Multiply-defined: "x" in A.o` / `Previously defined in B.o`: a new file redefines a helper another unit
     # already defines (r59: __ull2dec.c carried __rounddec, also in ansi_fp.o). Blame the src/auto|donor side.
     for m in re.finditer(r'Multiply-defined: "([^"]+)" in (\S+?)\.o', re.sub(r"\x1b\[[0-9;]*m", "", build_output)):

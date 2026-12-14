@@ -810,7 +810,9 @@ def cmd_commit(a) -> None:
             dropped += [p["name"] for p in bad]
             pend = [p for p in pend if p not in bad]
         import profrec  # record files given back to their (now matched) function
-        paths = [p["file"] for p in pend] + [f"config/{project.VERSION}"] + profrec.clean_orphans()
+        import bssown  # bss files cut by a function-local static (auto_match.integrate)
+        paths = [p["file"] for p in pend] + [f"config/{project.VERSION}"] + profrec.clean_orphans() + \
+            bssown.clean_orphans(ROOT, sorted((ROOT / "config" / project.VERSION).rglob("delinks.txt")))
         names = [p["name"] for p in pend]
         if names:
             who = ", ".join(sorted({p.get("who") or "workbench" for p in pend}))

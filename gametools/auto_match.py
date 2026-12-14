@@ -1484,6 +1484,11 @@ def integrate(found: list[tuple[str, int, int, str]]) -> list[Path]:
             import profrec  # while the function was unmatched its record may have had a data file of its own
             profrec.release(rec[0])
             extra = "    .data       start:0x%08x end:0x%08x\n" % rec
+        import bssown  # a function-local static: its .bss word comes out of the bss data file (HoM OS_InitLock)
+        if bssown.wants(source):
+            prof = source[len(MARKER):].split("*/")[0].strip() if source.startswith(MARKER) else \
+                f"{COMPILERS[0][0]} {COMPILERS[0][1]}".strip()
+            extra += bssown.claim(name, addr, source, prof, DELINKS, ROOT)
         if ctor is not None:
             extra += "    .ctor       start:0x%08x end:0x%08x\n" % (ctor, ctor + 4)
             # dsd names the .ctor word `.p__sinit_X`, not a C name: take the name the source gives it
