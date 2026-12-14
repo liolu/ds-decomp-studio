@@ -10,13 +10,13 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 ## Avancement des jeux
 
 <!-- games:start -->
-145 jeux, 129 publiés · 187506/1226895 fonctions matchées au total · mis à jour le 2026-12-12 par le bouton « Publier l'avancement sur GitHub » (onglet Jeux) ou `python studio.py progress`
+154 jeux, 138 publiés · 199166/1295762 fonctions matchées au total · mis à jour le 2026-12-14 par le bouton « Publier l'avancement sur GitHub » (onglet Jeux) ou `python studio.py progress`
 
 | Jeu | Version | Studio | Code matché | Fonctions | Sous les règles | ROM | Dépôt |
 |---|---|---|---|---|---|---|---|
 | Tom and Jerry Tales | eu AJTP | Sensory Sweep | `██████████` 99.96% | 1929/1930 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/T/tom-and-jerry-tales) |
 | Tom and Jerry Tales | usa AJTE |  | `██████████` 99.96% | 1929/1930 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/T/tom-and-jerry-tales-usa) |
-| Heroes of Mana | eu AHEP | Brownie Brown | `█████████░` 89.99% | 8863/9251 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/heroes-of-mana) |
+| Heroes of Mana | eu AHEP | Brownie Brown | `█████████░` 90.77% | 8892/9251 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/heroes-of-mana) |
 | LEGO Star Wars II | usa AL7E |  | `████████░░` 77.71% | 4481/4762 | — | ✅ | local (pas encore de match) |
 | LEGO Star Wars II | usa AL7E |  | `████████░░` 76.97% | 4476/4762 | — | ✅ | local (pas encore de match) |
 | LEGO Star Wars II | usa AL7E |  | `███████░░░` 74.33% | 4443/4762 | — | ✅ | local (pas encore de match) |
@@ -39,10 +39,14 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | The Sims 2 | eu ASJP |  | `███░░░░░░░` 31.94% | 3562/5060 | — | ✅ | local (pas encore de match) |
 | Resident Evil: Deadly Silence | usa ABHE | Capcom | `███░░░░░░░` 31.40% | 3795/5824 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/R/resident-evil-deadly-silence) |
 | Pokemon_Dash | usa APDE |  | `███░░░░░░░` 31.28% | 2334/3279 | — | ✅ | local (pas encore de match) |
+| Diner Dash - Sizzle & Serve | usa A3EE |  | `███░░░░░░░` 29.74% | 1590/2718 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z149-diner-dash-sizzle-serve) |
+| Aliceds | jp YALJ |  | `███░░░░░░░` 29.37% | 4309/7090 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/G/gakuen-alice-waku-waku-happy-friends) |
+| City Life DS | eu CTLP |  | `███░░░░░░░` 27.23% | 1978/3355 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/C/city-life-ds) |
 | Powerpuff Girls Z | jp YPPJ | Bandai Namco | `███░░░░░░░` 26.21% | 1497/2359 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/powerpuff-girls-z) |
 | Farm Frenzy | usa BFZE | Alawar | `███░░░░░░░` 26.13% | 877/1208 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/F/farm-frenzy) |
 | Sudokumaniac | eu AQMP | Frontline Studios | `███░░░░░░░` 25.92% | 417/704 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/sudokumaniacs) |
 | Blue Dragon: Awakened Shadow | ger YBUD | Brownie Brown | `██░░░░░░░░` 24.38% | 5670/11800 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/B/blue-dragon-awakened-shadow) |
+| Gera | usa AGEE |  | `██░░░░░░░░` 24.04% | 1188/2540 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/G/goldeneye-rogue-agent) |
 | SimCity Creator | eu YC2P | EA | `██░░░░░░░░` 23.01% | 3828/6580 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/simcity-creator) |
 | Madagascar | eu AMGP | Vicarious Visions | `██░░░░░░░░` 22.12% | 1806/3444 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/M/madagascar) |
 | Childrenmana | usa ASEE | Nex Entertainment | `██░░░░░░░░` 21.99% | 4696/9011 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/C/children-of-mana) |
@@ -64,7 +68,9 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | The Simpsons Game | usa YSZE | Amaze Entertainment | `█░░░░░░░░░` 10.01% | 3367/8968 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/simpsons-game) |
 | Pokemon Ss | fra IPGF | Game Freak | `█░░░░░░░░░` 9.75% | 3618/34145 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/pokemon-version-argent-soulsilver) |
 | Spider-Man: Web of Shadows | x CS5X | Amaze Entertainment | `█░░░░░░░░░` 9.68% | 2507/5846 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/spider-man-web-of-shadows) |
+| Pct | jp TBWJ | Creatures | `█░░░░░░░░░` 9.58% | 1979/5324 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z085-pokemon-card-game-asobikata-ds) |
 | SimAnimals | eu CM3P | EA | `█░░░░░░░░░` 8.96% | 763/2923 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/simanimals) |
+| Disgaea Ds | usa CDGE |  | `█░░░░░░░░░` 7.79% | 587/3563 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/D/disgaea-ds) |
 | Eyeshield 21 | jp AE4J | Eighting | `█░░░░░░░░░` 7.03% | 3239/21940 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/E/eyeshield-21) |
 | Livly Garden | jp BLIJ | Brownie Brown | `█░░░░░░░░░` 6.29% | 1751/9012 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/L/livly-garden) |
 | Dinosaurs | usa CD5E | Ubisoft Quebec | `█░░░░░░░░░` 5.41% | 968/10536 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/B/battle-of-giants-dinosaurs) |
@@ -89,8 +95,8 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | Wheelfortune | usa BW7E | Griptonite Games | `░░░░░░░░░░` 0.38% | 51/7389 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/W/wheel-of-fortune) |
 | Advance Wars - Days of Ruin | usa YW2E |  | `░░░░░░░░░░` 0.00% | 0/10500 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/A/advance-wars-days-of-ruin) |
 | Advancewarsp | eu AWRP |  | `░░░░░░░░░░` 0.00% | 0/7497 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/A/advance-wars-dual-strike) |
-| Aliceds | jp YALJ |  | `░░░░░░░░░░` 0.00% | 0/7090 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/G/gakuen-alice-waku-waku-happy-friends) |
 | Aoe_Myth | eu CEPP |  | `░░░░░░░░░░` 0.00% | 0/15730 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/A/age-of-empires-mythologies) |
+| Beyblade - Metal Fusion | usa BBUE |  | `░░░░░░░░░░` 0.00% | 0/8827 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z171-beyblade-metal-fusion) |
 | Blue Dragon - Awakened Shadow | eu YBUP |  | `░░░░░░░░░░` 0.00% | 0/11800 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/B/blue-dragon-awakened-shadow-europe) |
 | Blue Dragon - Awakened Shadow | fra YBUF |  | `░░░░░░░░░░` 0.00% | 0/11800 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/B/blue-dragon-awakened-shadow-france) |
 | Blue Dragon - Awakened Shadow | ita YBUI |  | `░░░░░░░░░░` 0.00% | 0/11800 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/B/blue-dragon-awakened-shadow-italy) |
@@ -100,19 +106,20 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | Castlevania1 | usa ACVE | Konami | `░░░░░░░░░░` 0.00% | 0/5759 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/C/castlevania-dawn-of-sorrow) |
 | Castlevania2 | usa ACBE | Konami | `░░░░░░░░░░` 0.00% | 0/11883 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/C/castlevania-portrait-of-ruin) |
 | Castlevania3 | usa YR9E |  | `░░░░░░░░░░` 0.00% | 0/10518 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/C/castlevania-order-of-ecclesia) |
-| City Life DS | eu CTLP |  | `░░░░░░░░░░` 0.00% | 0/3355 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/C/city-life-ds) |
+| Crazy Machines | usa CRZE |  | `░░░░░░░░░░` 0.00% | 0/4834 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z148-crazy-machines) |
 | D_Survivor2 | jp TDVJ |  | `░░░░░░░░░░` 0.00% | 0/8895 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/D/devil-survivor-2) |
-| Disgaea Ds | usa CDGE |  | `░░░░░░░░░░` 0.00% | 0/3563 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/D/disgaea-ds) |
 | Dragon Quest Monsters - Joker 2 - Professional [b] | jp B2JJ |  | `░░░░░░░░░░` 0.00% | 0/13615 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/D/dragon-quest-monsters-joker-2-pro) |
 | Dragonballz2 | usa A2SE |  | `░░░░░░░░░░` 0.00% | 0/3298 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/D/dragon-ball-z-supersonic-warriors-2) |
 | Ds Training | eu ANDP | Nintendo SPD | `░░░░░░░░░░` 0.00% | 0/3002 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/D/dr-kawashima-s-brain-training-how-old-is) |
+| Everything's Rosie | eu TERP |  | `░░░░░░░░░░` 0.00% | 0/2868 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z151-everything-s-rosie) |
 | Gera | fra AGEF |  | `░░░░░░░░░░` 0.00% | 0/2542 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/G/goldeneye-au-service-du-mal) |
-| Gera | usa AGEE |  | `░░░░░░░░░░` 0.00% | 0/2540 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/G/goldeneye-rogue-agent) |
+| Giana Sisters DS | usa BZIE |  | `░░░░░░░░░░` 0.00% | 0/5756 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z150-giana-sisters-ds) |
 | H Potter Gof | eu AHPP |  | `░░░░░░░░░░` 0.00% | 0/5489 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/harry-potter-and-the-goblet-of-fire) |
 | Harrypottera | usa B7HE | EA Bright Light | `░░░░░░░░░░` 0.00% | 0/6418 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/harry-potter-and-the-deathly-hallows-par) |
 | Higurasids03 | jp CHIJ |  | `░░░░░░░░░░` 0.00% | 0/1026 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/higurashi-no-naku-koro-ni-kizuna-iii-dai) |
 | Howttydragon | eu BHDP | Griptonite Games | `░░░░░░░░░░` 0.00% | 0/9088 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/H/how-to-train-your-dragon) |
 | Ironman2 | usa B2IE | Griptonite Games | `░░░░░░░░░░` 0.00% | 0/13596 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/I/iron-man-2) |
+| Kuruma de DS | jp UZCJ |  | `░░░░░░░░░░` 0.00% | 0/18361 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z181-kuruma-de-ds) |
 | Legosw2 | eu AL7P |  | `░░░░░░░░░░` 0.00% | 0/4777 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/L/lego-star-wars-ii-the-original-trilo-eu) |
 | Legosw2 | jp AL7J |  | `░░░░░░░░░░` 0.00% | 0/4756 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/L/lego-star-wars-ii-the-original-trilo-jp) |
 | Luminous Arc | eu ANIP |  | `░░░░░░░░░░` 0.00% | 0/6545 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/L/luminous-arc) |
@@ -121,7 +128,7 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | Mario&Luigi2 | eu ARMP |  | `░░░░░░░░░░` 0.00% | 0/4969 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/M/mario-luigi-partners-in-time) |
 | Mariopartyds | eu A8TP |  | `░░░░░░░░░░` 0.00% | 0/16184 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/M/mario-party-ds) |
 | Myst | usa YMYE | Hoplite Research | `░░░░░░░░░░` 0.00% | 0/2585 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/M/myst) |
-| Pct | jp TBWJ | Creatures | `░░░░░░░░░░` 0.00% | 0/5324 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z085-pokemon-card-game-asobikata-ds) |
+| Nobunaga no Yabou DS | jp ANBJ |  | `░░░░░░░░░░` 0.00% | 0/10548 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z177-nobunaga-no-yabou-ds) |
 | Poke Dungeon | eu APHP | Chunsoft | `░░░░░░░░░░` 0.00% | 0/5645 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/pokemon-mystery-dungeon-blue-rescue-team) |
 | Pokedun Toki | eu YFTP |  | `░░░░░░░░░░` 0.00% | 0/10961 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/pokemon-mystery-dungeon-explorers-of-tim) |
 | Pokemon - Black Version [b] | int IRBO |  | `░░░░░░░░░░` 0.00% | 0/35943 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/pokemon-black) |
@@ -137,9 +144,11 @@ difficulty, cuts them into blocks of 50, and runs a shared work queue (claims li
 | Pvz | usa BWBE | PopCap | `░░░░░░░░░░` 0.00% | 0/5608 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/plants-vs-zombies) |
 | Pvz         | eu BWBY | PopCap | `░░░░░░░░░░` 0.00% | 0/5641 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/plants-vs-zombies-eu) |
 | Pvz         | eu BWBX | PopCap | `░░░░░░░░░░` 0.00% | 0/5641 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/P/plants-vs-zombies-eu-2) |
+| Raa Raa the Noisy Lion | eu TRAP |  | `░░░░░░░░░░` 0.00% | 0/2939 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/Z/z145-raa-raa-the-noisy-lion) |
 | Radiant Historia | usa BRJE |  | `░░░░░░░░░░` 0.00% | 0/5104 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/R/radiant-historia) |
 | Rayman Ds | eu ARYP | Ubisoft DC Studios | `░░░░░░░░░░` 0.00% | 0/3151 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/R/rayman-ds) |
 | Rrr2 Ds | usa YRRE | Ubisoft Casablanca | `░░░░░░░░░░` 0.00% | 0/6201 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/R/rayman-raving-rabbids-2) |
+| Ryuusei no Rockman - Leo | jp A6BJ |  | `░░░░░░░░░░` 0.00% | 0/12016 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/R/ryuusei-no-rockman-leo) |
 | Sakura Note | jp BSAJ |  | `░░░░░░░░░░` 0.00% | 0/5008 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/sakura-note-ima-ni-tsunagaru-mirai) |
 | Sims 2 Pets | eu A4OP | Full Fat | `░░░░░░░░░░` 0.00% | 0/6258 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/sims-2-the-pets) |
 | Simscastaway | usa YS2E |  | `░░░░░░░░░░` 0.00% | 0/4552 | — | ✅ | [All-nds-decomp-games](https://github.com/liolu/All-nds-decomp-games/tree/main/games/S/sims-2-the-castaway) |
