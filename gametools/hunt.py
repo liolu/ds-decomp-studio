@@ -541,6 +541,15 @@ def cmd_show(a):
     e = load().get(a.name, {})
     print(json.dumps({k: v for k, v in e.items() if k != 'notes'}))
     for l in e.get('notes', []): print('  -', l)
+    cw = ROOT / 'build' / 'hunt' / 'callwatch' / 'notes' / f'{a.name}.json'  # prototypes/hom_callwatch.py (cwnotes)
+    if cw.exists():
+        try:
+            sys.path.insert(0, str(Path(__file__).parent / 'prototypes'))
+            from cwnotes import note_lines
+            print('===== callwatch (asm + appels releves en jeu)')
+            for l in note_lines(json.loads(cw.read_text(encoding='utf-8'))): print('  ' + l)
+        except Exception as ex:
+            print('callwatch note unreadable:', ex)
     p = find_c(a.name)
     if p is None: print('no C yet (hunt.py try NAME makes it from the m2c draft)'); return
     src = p.read_text(encoding='utf-8', errors='replace')
