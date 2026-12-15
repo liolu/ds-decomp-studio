@@ -496,6 +496,9 @@ def judge(name: str, source: str, profile: str | None = None) -> dict:
                     if bad:
                         dt, dc = pc.disasm(target, addr, thumb), pc.disasm(cand, addr, thumb)
                         r["diff"] = compact_diff(dt, dc)
+                        if r["diff"].strip() == "(identical)":  # only branch/jump-table targets differ: compact_diff
+                            # masks every address (HoM r60 c16: an inner switch's case order = jump table order)
+                            r["diff"] = "\n".join(f"{i:4d} {a} | {b}" for i, (a, b) in enumerate(zip(dt, dc)) if a != b)[:3000] or "(identical)"
                         r.update(struct_mismatch(dt, dc))
                         if os.environ.get("WB_FULL"):  # both listings, for tools/mdiff.py (structural diff)
                             r["full"] = {"t": pc.disasm(target, addr, thumb), "c": pc.disasm(cand, addr, thumb)}

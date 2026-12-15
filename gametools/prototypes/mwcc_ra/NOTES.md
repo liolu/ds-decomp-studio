@@ -217,3 +217,36 @@ pred left) or with another stack-store order (fixed by codegen). Not reached fro
   bitfield stores put the address first (020368fc 8 diffs left).
 - 020343a4: the original keeps working x/y/z distinct from sx/sy/sz (no copy-propagation): a helper taking &x/&y/&z
   like sibling func_02033f58's func_01ff9e70 probably existed.
+
+## Post-RA scheduling and the pressure mode (session 12, 2026-12-15): postsched.py
+`postsched.py FILE.c FUNC [--profile P] [--pass pre|post] [--block N] [--order] [--dag] [--target T.s]` traces both
+scheduling passes, labelled pre-RA / post-RA, with every field the picker compares (urgency, unl, height, deadline,
+kind, earliest, preds, program index #, machine check, pressure score), the final instruction of every node (final
+pcode list at FUN_004fe660 matched to the object), the criterion that beat each loser, a re-simulation of the
+picker, and with `--target` (one instruction per line, e.g. `WB_FULL=1 workbench.py judge` -> full.t) the target's
+pick order per block and the first divergent cycle with the reason.
+- There is NO separate post-RA scheduler: FUN_00471850 calls FUN_004ff8c0 twice (before coloring, and after
+  peephole 2/prologue/epilogue/FUN_00503c10); both run FUN_004ff750 + picker FUN_004ff590. FUN_004ff8c0 skips blocks
+  with (+0x2a & 0x11b) and SETS flag 8 after scheduling, so post-RA only schedules blocks that were not scheduled
+  pre-RA (prologue/epilogue). Every order inside the body is the PRE-RA pick order (verified: post-RA schedules 2
+  blocks of func_ov121_020eb3e0, the loop body keeps its pre-RA order instruction for instruction).
+- The ready list is in program (codegen) order (pcode list walked from the last pcode, nodes pushed at the head).
+  Ties go to the pcode generated FIRST. Issue width 1 on ARM9.
+- PRESSURE MODE (pre-RA only, DAT_0063a364 != 0): when live vregs of class 0 (DAT_00616680) >= limit
+  (DAT_0061667c), FUN_004fea00 is true and the pick is the smallest FUN_004fea30 score, ties = first in program
+  order. score = 16, -(1+k) per vreg read for the last time, +k per vreg defined without being read
+  (k = max(1, live - limit)): 13 frees two, 15 frees one and defines one, 17 only defines. Urgency/height/unl are
+  ignored in that mode. The mode toggles with the live count (func_ov121_020eb3e0 loop body: 16 of 43 cycles,
+  cycles 8 and 11-27 except 20 and 26).
+- Normal mode (also pre-RA, and post-RA): urgent > unl > height > (pre-RA only) smaller kind > program order.
+Source levers: in pressure mode only the codegen order of equal-score nodes matters. Codegen order facts seen:
+call-site temps and single-def locals are forwarded into the use (no effect); inline-function argument temps that
+feed a LATER store (cn, cp for o->a2) are emitted first; an expression's leaves follow mwcc's operand order (eff |
+((shp|y)|X) emits eff, X, shp, y: not textual, commutative rewrites are normalized); a MULTI-DEF local
+(`s = a; s |= b;`) is emitted at its statement.
+func_ov121_020eb3e0 (31 -> MATCH): the x add was picked at a pressure-mode tie (score 15 vs the shape lsr) because
+x's leaves came before shp's. Target needs codegen order cp, cn, eff, shp, x, y: setattr takes shape and size
+separately and builds `u32 s = shape << 14; s |= size << 30;` inside the body (multi-def -> emitted after the arg
+temps, before the a01 expression) -> same order as the target (10 diffs, registers only); then `s32 fcnt` and
+`f` declared before `fcnt` fix the j/fcnt/f allocation -> match.
+File: All-nds-decomp-games/games/H/heroes-of-mana/build/hunt/r60/c29/t/ps/func_ov121_020eb3e0.c.
