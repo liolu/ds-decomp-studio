@@ -173,6 +173,29 @@ def writes(ex):
 
 # ---------------------------------------------------------------- sorties
 
+def groups(sig, G=None, gap=0x200):
+    """donnees du pool proches les unes des autres : probablement les champs d'une meme structure (ou d'un tableau)"""
+    if not sig:
+        return []
+    pts = sorted({int(v, 16) for v in sig.get("literals", {}).values() if ram(int(v, 16))})
+    out, cur = [], []
+    for p in pts:
+        if cur and p - cur[-1] > gap:
+            out.append(cur); cur = []
+        cur.append(p)
+    if cur:
+        out.append(cur)
+    prefer = (int(sig["module"][2:]),) if sig["module"].startswith("ov") else ()
+    res = []
+    for g in out:
+        if len(g) < 3:
+            continue
+        base = g[0]
+        name = (G.symbolize(base, prefer) if G else None) or f"0x{base:08x}"
+        res.append({"base": name, "offsets": [f"+{p - base:#x}" for p in g], "span": f"{g[-1] - base:#x}"})
+    return res
+
+
 def note(f, st, G=None):
     """dict pour build/hunt/callwatch/notes/NAME.json"""
     sig = f.get("sig")
@@ -195,6 +218,10 @@ def note(f, st, G=None):
         "params": [{"where": r, "type": t, "seen": c} for r, t, c in (g or [])],
         "return": rt, "callers_read_r0": uses,
         "globals": {k: v for k, v in (sig or {}).get("literal_syms", {}).items() if v},
+        "global_groups": groups(sig, G),
+        "strides": [f"{x:#x}" for x in (sig or {}).get("strides", [])],
+        "profile_prologue": bool((sig or {}).get("profile_prologue")),
+        "compares": {"unsigned": (sig or {}).get("cmp_unsigned", 0), "signed": (sig or {}).get("cmp_signed", 0)},
         "calls": st.get("appels", 0), "scenarios": st.get("scenarios", {}),
         "callers": st.get("appelants", {}),
         "fields_written": [{"where": k[0], "offset": f"{k[1]:#x}", "size": k[2], "seen": sorted(set(v))[:4]}
@@ -214,6 +241,17 @@ def note_lines(n):
         L.append(f"  {p['where']} : {p['type']} ({p['seen']})")
     if n["return"]:
         L.append(f"retour : {n['return']} (appelants qui lisent r0 : " + ", ".join(f"{k}={v}" for k, v in n["callers_read_r0"].items()) + ")")
+    if n.get("profile_prologue"):
+        L.append("prologue -profile (push {r0,lr}; bl hook) : profil `2.0/sp1p5 -profile` (ou `... -flag ... -profile`), pas `2.0/sp1p5` seul")
+    if n.get("strides"):
+        L.append("index multiplie par " + ", ".join(n["strides"]) + " : tableau(x) de structures de cette taille")
+    for g in n.get("global_groups", []):
+        L.append(f"donnees groupees (probablement une seule structure/tableau) a partir de {g['base']} : "
+                 + " ".join(g["offsets"][:16]))
+    c = n.get("compares") or {}
+    if c.get("unsigned") or c.get("signed"):
+        L.append(f"comparaisons : {c.get('unsigned', 0)} non signees (hi/ls/lo/hs), {c.get('signed', 0)} signees (gt/le/lt/ge)"
+                 + (" -> types non signes (u8/u16/u32)" if c.get("unsigned") and not c.get("signed") else ""))
     if n["globals"]:
         L.append("donnees du pool : " + ", ".join(sorted(set(n["globals"].values()))[:10]))
     if n["calls"]:
@@ -234,7 +272,13 @@ def write_all(funcs, stats, md_path, notes_dir, G=None):
     for f in sorted(funcs, key=lambda f: (not stats.get(f["name"], {}).get("appels"), f["module"], f["addr"])):
         st = stats.get(f["name"], {"appels": 0, "exemples": []})
         n = note(f, st, G)
-        json.dump(n, open(os.path.join(notes_dir, f["name"] + ".json"), "w"), indent=1)
+        nf = os.path.join(notes_dir, f["name"] + ".json")
+        try:  # ne jamais remplacer une note qui a plus d'appels releves (un petit essai ne doit pas l'effacer)
+            old = json.load(open(nf)) if os.path.exists(nf) else None
+        except Exception:
+            old = None
+        if not old or old.get("calls", 0) <= n["calls"]:
+            json.dump(n, open(nf, "w"), indent=1)
         if not st.get("appels"):
             continue
         L.append(f"## {f['name']} ({f['module']}, 0x{f['addr']:08x}, {f['size']} o)")
@@ -261,5 +305,6 @@ if __name__ == "__main__":
     from hom_callwatch import targets
     game, jf, md = sys.argv[1:4]
     G = cwsig.Game(game)
-    funcs = targets(game, G=G)
-    write_all(funcs, json.load(open(jf)), md, os.path.join(game, "build", "hunt", "callwatch", "notes"), G)
+    stats = json.load(open(jf))
+    funcs = targets(game, set(stats), G=G)  # seulement les fonctions de ce releve
+    write_all(funcs, stats, md, os.path.join(game, "build", "hunt", "callwatch", "notes"), G)

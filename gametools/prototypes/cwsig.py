@@ -178,17 +178,22 @@ def disasm(binpath, base, thumb):
     return out
 
 
-def analyse(code, entry, size, literal_word):
+def analyse(code, entry, size, literal_word, callee_args=None):
     """dataflow sur la fonction [entry, entry+size)"""
     end = entry + size
     must = {}  # adresse -> registres ecrits a coup sur (avant l'instruction)
     soff = {}  # adresse -> decalage de sp depuis l'entree
     args, via_call, stack, lits = set(), set(), set(), {}
     writes_r0 = True
-    work = [(entry, frozenset(), 0)]
+    # prologue -profile : push {r0, lr} ; ldr r0, =nom ; bl hook ; pop {r0, lr} -> le hook garde r0-r3
+    hook = None
+    i0, i1, i2 = code.get(entry), code.get(entry + 4), code.get(entry + 8)
+    if i0 and i1 and i2 and i0.mn == "push" and regs_in(i0.ops) == {0, 14} and i1.kind == "lit" and i2.kind == "call":
+        hook = i2.target
+    work = [(entry, frozenset(), 0, ())]  # (adresse, ecrits a coup sur, decalage sp, pile des push)
     seen_ret = False
     while work:
-        a, d, off = work.pop()
+        a, d, off, saved = work.pop()
         if a in must:
             nd = must[a] & d
             if nd == must[a]:
@@ -212,8 +217,11 @@ def analyse(code, entry, size, literal_word):
         for r in (set() if saves else rd) & {0, 1, 2, 3}:
             if r not in d:
                 args.add(r)
-        if i.kind == "call":
-            for r in {0, 1, 2, 3} - d:
+        profile_call = i.kind == "call" and hook is not None and i.target == hook
+        if i.kind == "call" and not profile_call:
+            # passe tel quel seulement si l'appele lit vraiment ce registre (sinon r3 jamais touche = faux positif)
+            known = callee_args(i.target) if callee_args and i.target is not None else None
+            for r in ({0, 1, 2, 3} - d) & (set(known) if known is not None else {0, 1, 2, 3}):
                 via_call.add(r)
         # pile : sp vu depuis l'entree
         mm = re.search(r"\[sp(?:,\s*#(-?\d+))?\]", i.ops)
@@ -235,10 +243,20 @@ def analyse(code, entry, size, literal_word):
             pass  # chemin ou la condition est fausse : sp inchange
         elif i.mn.startswith("push") or (i.mn.startswith("stmdb") and "sp!" in i.ops):
             noff -= 4 * len(regs_in(i.ops[i.ops.find("{"):]))
+        elif i.mn.startswith("pop") or (i.mn.startswith("ldm") and "sp!" in i.ops):
+            noff += 4 * len(regs_in(i.ops[i.ops.find("{"):]))  # pop {r0, lr} du prologue -profile
         elif re.match(r"(sub|add)s?$", base_mn(i.mn)[0]) and re.match(r"\s*sp,\s*sp,\s*#", i.ops):
             n = int(re.search(r"#(-?\d+)", i.ops).group(1))
             noff += -n if base_mn(i.mn)[0].startswith("sub") else n
-        nd = d if i.cond else d | i.defs
+        nd = d if i.cond or profile_call else d | i.defs
+        nsaved = saved
+        if not i.cond and (i.mn.startswith("push") or (i.mn.startswith("stmdb") and "sp!" in i.ops)):
+            nsaved = saved + ((frozenset(regs_in(i.ops[i.ops.find("{"):])), d),)
+        elif not i.cond and (i.mn.startswith("pop") or (i.mn.startswith("ldm") and "sp!" in i.ops)) and saved:
+            regs, before = saved[-1]
+            nsaved = saved[:-1]
+            # pop {r0, lr} apres push {r0, lr} (prologue -profile) : r0 retrouve sa valeur d'entree, pas une ecriture
+            nd = (d | i.defs) - {r for r in regs & {0, 1, 2, 3} if r not in before}
         if i.cond:  # moveq rX / movne rX : les deux branches ecrivent rX -> ecrit a coup sur
             c = cond_of(i.mn)
             for back in (1, 2, 3):
@@ -254,15 +272,76 @@ def analyse(code, entry, size, literal_word):
                 writes_r0 = False
             if not i.cond:
                 continue
+        if i.kind == "jump" and re.match(r"\s*pc,\s*pc,", i.ops):
+            # table de sauts (add pc, pc, rX, lsl #2) : chaque mot qui suit est une branche a suivre
+            t = a + 8
+            while t in code and code[t].kind == "branch" and not code[t].cond and t < end:
+                work.append((t, frozenset(nd), noff, nsaved))
+                t += 4
+            if i.cond:
+                work.append((a + i.size, frozenset(nd), noff, nsaved))
+            continue
         if i.kind == "jump" and not i.cond:
             continue
         if i.kind == "branch":
             if i.target is not None:
-                work.append((i.target, frozenset(nd), noff))
+                work.append((i.target, frozenset(nd), noff, nsaved))
             if not i.cond:
                 continue
-        work.append((a + i.size, frozenset(nd), noff))
+        work.append((a + i.size, frozenset(nd), noff, nsaved))
+    # indices multiplies par une constante (pas d'un tableau de structures) et comparaisons signees ou non
+    strides, uns, sig_ = set(), 0, 0
+    seen_a = sorted(x for x in must if entry <= x < end)
+    movk = {}
+    hook_pro = hook is not None
+    coef = {0: 1, 1: 1, 2: 1, 3: 1}  # registre -> multiple d'un argument (i*0x110 = (i + i<<4) << 4)
+    for x in seen_a:
+        i = code[x]
+        bm = base_mn(i.mn)[0]
+        ops = split_ops(i.ops)
+        if not i.cond and len(ops) >= 2 and ops[0] in REGS:
+            dst = REGS[ops[0]]
+            new = None
+            m1 = re.match(r"(r\d+|ip|lr|sl|fp|sb)$", ops[1]) if len(ops) >= 2 else None
+            if bm == "mov" and len(ops) == 2 and m1 and REGS[ops[1]] in coef:
+                new = coef[REGS[ops[1]]]
+            elif bm in ("lsl", "lsls") and len(ops) == 3 and m1 and REGS[ops[1]] in coef and ops[2].startswith("#"):
+                new = coef[REGS[ops[1]]] << int(ops[2][1:])
+            elif bm == "mov" and len(ops) == 3 and m1 and REGS[ops[1]] in coef and ops[2].startswith("lsl #"):
+                new = coef[REGS[ops[1]]] << int(ops[2][5:])
+            elif bm in ("add", "rsb", "sub") and len(ops) == 4 and ops[1] in REGS and ops[2] in REGS \
+                    and ops[1] == ops[2] and REGS[ops[1]] in coef and ops[3].startswith("lsl #"):
+                k = 1 << int(ops[3][5:])
+                c0 = coef[REGS[ops[1]]]
+                new = c0 * (k + 1) if bm == "add" else c0 * (k - 1) if bm == "rsb" else None
+            elif bm in ("add", "sub") and len(ops) == 4 and ops[2] in REGS and REGS[ops[2]] in coef \
+                    and ops[3].startswith("lsl #") and ops[1] != ops[2]:
+                k = coef[REGS[ops[2]]] << int(ops[3][5:])  # base + i<<k : adresse d'un element de taille k
+                if k >= 8 and k & 3 == 0:
+                    strides.add(k)
+            if new is not None and 0 < new <= 0x10000:
+                coef[dst] = new
+                if new >= 8 and new & 3 == 0:
+                    strides.add(new)
+            elif dst in coef and not (hook_pro and x < entry + 16):  # le prologue -profile rend r0 a la fin
+                coef.pop(dst, None)
+        mm = re.match(r"\s*(r\d+|ip|lr|sl|fp|sb),\s*#(\d+)", i.ops)
+        if base_mn(i.mn)[0] == "mov" and mm and not i.cond:
+            movk[REGS[mm.group(1)]] = int(mm.group(2))
+        elif base_mn(i.mn)[0] in ("mul", "mla", "muls"):
+            for r in regs_in(",".join(split_ops(i.ops)[1:3])):
+                if r in movk and 8 <= movk[r] <= 0x4000:
+                    strides.add(movk[r])
+        else:
+            for r in i.defs:
+                movk.pop(r, None)
+        c = cond_of(i.mn) if i.cond else None
+        if c in ("hi", "ls", "lo", "hs", "cc", "cs"):
+            uns += 1
+        elif c in ("gt", "le", "lt", "ge"):
+            sig_ += 1
     return {"args": sorted(args), "via_call": sorted(via_call - args), "stack": sorted(stack),
+            "strides": sorted(strides), "cmp_unsigned": uns, "cmp_signed": sig_, "profile_prologue": hook is not None,
             "literals": {f"{k:08x}": f"{v:08x}" for k, v in sorted(lits.items())},
             "writes_r0": writes_r0 and seen_ret}
 
@@ -388,11 +467,32 @@ class Game:
         if not f:
             return None
         mod, a, sz, thumb = f
-        r = analyse(self.code(mod, thumb), a, sz, lambda la: self.word(la, mod))
+        r = analyse(self.code(mod, thumb), a, sz, lambda la: self.word(la, mod), self.callee_args)
         r.update({"name": name, "module": mod, "addr": f"{a:08x}", "size": sz, "thumb": thumb})
         r["literal_syms"] = {k: self.symbolize(int(v, 16), prefer=(int(mod[2:]),) if mod.startswith("ov") else ())
                              for k, v in r["literals"].items()}
         return r
+
+    def callee_args(self, target):
+        """registres r0-r3 lus par la fonction appelee (sans descendre plus loin) ; None si inconnue"""
+        if not hasattr(self, "_cargs"):
+            self._cargs = {}
+        if target in self._cargs:
+            return self._cargs[target]
+        res = None
+        for mod in self.mods:
+            for a, sz, n, kind, thumb in self.symbols().get(mod, []):
+                if a == (target & ~1) and kind == "function":
+                    try:
+                        w = analyse(self.code(mod, thumb), a, sz, lambda la, m=mod: self.word(la, m))
+                        res = set(w["args"])
+                    except Exception:
+                        res = None
+                    break
+            if res is not None:
+                break
+        self._cargs[target] = res
+        return res
 
     def caller_r0(self, ret, prefer=()):
         mod = self.module_of(ret, prefer)
