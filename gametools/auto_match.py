@@ -374,7 +374,8 @@ def asm_function_general(name: str, asm: str, force: bool = False) -> str | None
             calls.add(m.group(2))
         line = re.sub(r"\.L_(\w+)", r"L_\1", line)
         out.append(line)
-    calls = {c for c in calls if not c.startswith("L_")}
+    calls = {c for c in calls if not c.startswith("L_")
+             and not re.fullmatch(r"r\d{1,2}|ip|sp|lr|pc|sb|sl|fp", c)}  # blx r11 = register, not a symbol
     decls = "".join(f"extern void {c}();\n" for c in sorted(calls))
     decls += "".join(f"extern char {d}[];\n" for d in sorted(data - calls - {name}))
     return (f"/* Uses instructions the compiler never generates: written in assembly. */\n{decls}"
