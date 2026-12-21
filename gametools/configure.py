@@ -345,6 +345,14 @@ def main():
             depfile="$basefile.d",
         )
         n.newline()
+        # thunkobj.py: a C++ this-adjusting thunk source (`/* thunkobj: NAME -> TARGET */`) is compiled, then its
+        # object is cut down to the thunk alone, renamed NAME (HoM ov123 thunks, 2026-12-14)
+        n.rule(
+            name="mwcc_thunk",
+            command=f"{PYTHON} {TOOLS_REL}/thunkobj.py $in $basefile.o -- " + mwcc_cmd,
+            depfile="$basefile.d",
+        )
+        n.newline()
 
         n.rule(
             name="lcf",
@@ -621,10 +629,11 @@ def add_mwcc_builds(n: ninja_syntax.Writer, project: Project, mwcc_implicit: lis
             cc_flags.append("-lang=c++")
         elif is_c(source_file):
             cc_flags.append(f"-lang={C_LANG}")
+        thunk = is_cpp(source_file) and "thunkobj:" in Path(source_file).read_text(encoding="utf-8", errors="replace")
         n.build(
             inputs=str(source_file),
-            implicit=mwcc_implicit + [cc],
-            rule="mwcc",
+            implicit=mwcc_implicit + [cc] + ([f"{TOOLS_REL}/thunkobj.py"] if thunk else []),
+            rule="mwcc_thunk" if thunk else "mwcc",
             outputs=str(src_obj_path.with_suffix(".o")),
             variables={
                 "game_version": project.game_version,
