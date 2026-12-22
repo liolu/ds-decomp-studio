@@ -46,6 +46,8 @@ def check(name, src, prof):
     info = json.loads(subprocess.run([sys.executable, str(HERE / 'workbench.py'), 'info', name], capture_output=True,
                                      text=True, cwd=ROOT).stdout.lstrip('\ufeff'))
     if not (info.get('asm') or '').strip():
+        if info.get('matched') is False:  # a version where `ninja dis` never ran (Sims 2 JP, 2026-12-22)
+            return None, [], cand, 'no target asm: no disassembly yet, run `ninja dis` in the game folder'
         return None, [], cand, 'no target asm: the function is already matched (relcheck is for candidates)'
     words = [w for w in re.findall(r'\.L_[0-9a-f]+: \.word (\S+)', info['asm']) if not w.startswith('0x')]
     syms = symbols()
@@ -58,6 +60,18 @@ def check(name, src, prof):
         return expr if a is None else a + (int(m.group(2), 16) if m.group(2) else 0)  # unknown: compare by name
     ta = [addr(w) for w in words]
     ca = [addr(c) for c in cand if not c.startswith('.')]  # '@N' (own string literal) never equals a data symbol
+    # constant pool words (`.word 0x479c`) are masked by the judge too and carry no relocation: a C constant left at
+    # another version's value (struct offset shifted by 8 in Sims 2 JP, 2026-12-22) passed judge + this check, then
+    # the ROM checksum failed. Compare them with the candidate's bytes at the same offset.
+    base = int(str(info.get('addr', '0')), 0)
+    fb = wb.pc.compiled_function(obj, name) if ta == ca else None  # this function's bytes, not the whole .o
+    if ta == ca and fb and base:
+        for la, w in re.findall(r'\.L_([0-9a-f]+): \.word (0x[0-9a-fA-F]+)\b', info['asm']):
+            off = int(la, 16) - base
+            if 0 <= off and off + 4 <= len(fb):
+                got = int.from_bytes(fb[off:off + 4], 'little')
+                if got != int(w, 16):
+                    return False, words, cand, f'POOL CONSTANT at +{off:#x}: target {w}, candidate {got:#x}'
     return ta == ca, words, cand, ''
 
 
