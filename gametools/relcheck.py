@@ -28,12 +28,21 @@ def check(name, src, prof):
     objbytes, msg, obj, tmp = wb.compile_one(src, prof)
     if obj is None: return None, [], [], 'compile failed: ' + msg[:300]
     r = subprocess.run(['arm-none-eabi-objdump', '-r', str(obj)], capture_output=True, text=True)
-    cand, sec = [], ''
+    cand, sec, every = [], '', set()
     for line in r.stdout.splitlines():
         ms = re.match(r'RELOCATION RECORDS FOR \[(\S+)\]', line)
         if ms: sec = ms.group(1)
         m = re.match(r'([0-9a-f]+)\s+R_ARM_ABS32\s+(\S+)', line)
         if m and sec == '.text': cand.append(m.group(2))
+        m = re.match(r'[0-9a-f]+\s+R_ARM_\w+\s+([^\s+-]+)', line)
+        if m and sec == '.text': every.add(m.group(1))
+    # a .cpp whose prototypes sit outside extern "C" calls the C++-mangled name (_Z13func_0200b8acPv): the judge masks
+    # bl targets and the pool check only sees ABS32, so it passed, then the ROM link failed (Sims 2 func_020150f4,
+    # 2026-12-22). Any mangled name the game does not define is refused here.
+    known = symbols()
+    mangled = sorted(s for s in every if re.search(r'^_Z\d|__F|__\d+[A-Za-z_]', s) and s not in known)
+    if mangled:
+        return False, [], cand, f'MANGLED: {mangled} not in symbols.txt (declare them inside extern "C")'
     info = json.loads(subprocess.run([sys.executable, str(HERE / 'workbench.py'), 'info', name], capture_output=True,
                                      text=True, cwd=ROOT).stdout.lstrip('\ufeff'))
     if not (info.get('asm') or '').strip():

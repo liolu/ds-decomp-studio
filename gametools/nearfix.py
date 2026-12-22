@@ -508,8 +508,134 @@ def _vcall_arg_variants(src):
     return out
 
 
+# ---------------------------------------------------------------- round o4 levers (Sims 2, 2026-12-22)
+# The last step of the giant functions Opus matched in Sims 2 round o4 was each time one of these small edits.
+WIDTHS = ("u8", "s8", "u16", "s16", "u32", "s32")
+LOCALW = re.compile(r"^([ \t]+)((?:volatile )?)(u8|s8|u16|s16|u32|s32|int)([ \t]+\**)(\w+)([^;\n(]*;)", re.M)
+PROTO = re.compile(r"^((?:static )?(?:inline )?[A-Za-z_][\w \*]*?\b)(\w+)\(([^()]*)\);", re.M)
+INDEX = re.compile(r"\[([^\[\]\n]+)\]")
+DEREF = re.compile(r"\*\((u8|s8|u16|s16|u32|s32|int) \*\)")
+SPLITADD = re.compile(r"^([ \t]+)(\w+) = ([^;=\n]+?) \+ ([^;=\n]+);[ \t]*$", re.M)
+FLAG_PROFILES = ("-flag no-opt_strength_reduction", "-flag no-opt_propagation", "-flag no-opt_loop_invariants",
+                 "-nointerworking")
+NUM = re.compile(r"^\s*(0x[0-9A-Fa-f]+|\d+)\s*$")
+
+
+def _width_variants(src):
+    """local width/signedness (u8 locals changed register order in 020b4078; s32 idx truncates at the call in
+    02079e70) and `volatile` on a local (busy-wait flag in 020a639c, dead stores in 02079e70)."""
+    out = []
+    for m in LOCALW.finditer(src):
+        vol, ty = m.group(2), m.group(3)
+        for w in WIDTHS:
+            if w != ty:
+                out.append(src[:m.start(3)] + w + src[m.end(3):])
+        out.append(src[:m.start(2)] + ("" if vol else "volatile ") + src[m.end(2):])
+    return out
+
+
+def _index_cast_variants(src):
+    """`buf[(u32)(i - 1)]` / `&w->ent[(u32)idx]`: stops the -1 folding into the load and the reuse of idx*size
+    (02097788, 02078e94)."""
+    out = []
+    for m in INDEX.finditer(src):
+        ix = m.group(1).strip()
+        if NUM.match(ix) or ix.startswith("(u32)") or "," in ix:
+            continue
+        new = f"(u32){ix}" if re.fullmatch(r"\w+", ix) else f"(u32)({ix})"
+        out.append(src[:m.start(1)] + new + src[m.end(1):])
+    return out
+
+
+def _deref_volatile_variants(src):
+    """`*(volatile u8 *)p` read: forces a reload after a wait loop (020a639c)."""
+    return [src[:m.start()] + f"*(volatile {m.group(1)} *)" + src[m.end():] for m in DEREF.finditer(src)]
+
+
+def _split_args(s):
+    d, cur, parts = 0, "", []
+    for ch in s:
+        if ch in "([{":
+            d += 1
+        elif ch in ")]}":
+            d -= 1
+        if ch == "," and d == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur)
+    return parts
+
+
+def _calls_of(src, callee, start):
+    """(open, close) paren indices of every call to callee after start."""
+    res = []
+    for m in re.finditer(rf"\b{re.escape(callee)}\s*\(", src[start:]):
+        i = start + m.end() - 1
+        d = 0
+        for j in range(i, len(src)):
+            if src[j] == "(":
+                d += 1
+            elif src[j] == ")":
+                d -= 1
+                if d == 0:
+                    res.append((i, j))
+                    break
+    return res
+
+
+def _proto_variants(src):
+    """callee prototypes: a parameter's width (u16 -> s32 fixed the size of 02080674) and one more trailing
+    argument 0 (the 4th arg of func_020117e8 in 02097788: r3 held 0 before the bl)."""
+    out = []
+    for m in PROTO.finditer(src):
+        name, params = m.group(2), m.group(3).strip()
+        if name in NOTCALL or not params or params == "void" or "..." in params:
+            continue
+        ps = _split_args(params)
+        for k, p in enumerate(ps):
+            pm = re.match(r"\s*(u8|s8|u16|s16|u32|s32|int)\b(.*)$", p)
+            if not pm:
+                continue
+            for w in ("s32", "u32", "u16", "s16", "u8"):
+                if w != pm.group(1):
+                    nps = ps[:k] + [" " * (k > 0) + w + pm.group(2)] + ps[k + 1:]
+                    out.append(src[:m.start(3)] + ",".join(nps) + src[m.end(3):])
+        if True:  # one more trailing arg 0 on every call of this callee
+            calls = _calls_of(src, name, m.end())
+            if not calls:
+                continue
+            t = src
+            for i, j in reversed(calls):
+                inner = t[i + 1:j].strip()
+                t = t[:j] + (", 0" if inner else "0") + t[j:]
+            t = t[:m.start(3)] + params + ", s32" + t[m.end(3):]
+            out.append(t)
+    return out
+
+
+def _split_add_variants(src):
+    """`r = base + idx;` -> `r = base; r = r + idx;`: stops the offset folding into the displacement
+    (0201ff64 data_0213e434+0x21DC)."""
+    out = []
+    for m in SPLITADD.finditer(src):
+        ind, v, a, b = m.groups()
+        if re.search(rf"\b{re.escape(v)}\b", a + b):
+            continue
+        out.append(src[:m.start()] + f"{ind}{v} = {a};\n{ind}{v} = {v} + {b};" + src[m.end():])
+    return out
+
+
+def o4_mutations(src):
+    return (_width_variants(src) + _index_cast_variants(src) + _deref_volatile_variants(src)
+            + _proto_variants(src) + _split_add_variants(src))
+
+
 def extra_mutations(src):
     out = []
+    out += o4_mutations(src)
     lines = src.split("\n")
     for line in lines:
         if not line.strip() or line.lstrip().startswith(("#", "//", "/*", "*")):
@@ -568,6 +694,10 @@ def run(names, pool, rounds, prof_limit, verbose, src_dir=None):
         if seed:
             profs = [seed] + [x for x in profs if x != seed]
         profs = profs[:prof_limit] or ["2.0/sp1p5"]
+        # flag variants of the seed profile (o4: `-flag no-opt_strength_reduction` was the only way to an
+        # unreduced loop in 020c2eac)
+        base = profs[0]
+        profs += [f"{base} {fl}" for fl in FLAG_PROFILES if fl not in base]
         res = pool.map(_judge_one, [(name, src, pr) for pr in profs], chunksize=1)
         order = sorted(range(len(profs)), key=lambda i: H.score(res[i]))
         best, best_src = res[order[0]], src
@@ -604,6 +734,27 @@ def run(names, pool, rounds, prof_limit, verbose, src_dir=None):
     for g in got:
         print(" ", g[0])
     return got
+
+
+def _load_pool(path):
+    """NAME<TAB>PROFILE<TAB>FILE lines -> build/nearfix/pool/NAME.c + results.json (profile seed)."""
+    d = ROOT / "build" / "nearfix" / "pool"
+    d.mkdir(parents=True, exist_ok=True)
+    res = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        t = line.split("\t")
+        if len(t) < 3 or line.startswith("#"):
+            continue
+        name, prof, f = t[0].strip(), t[1].strip(), Path(t[2].strip())
+        if not f.is_absolute():
+            f = ROOT / f
+        if not f.exists():
+            print("missing", f)
+            continue
+        (d / f"{name}.c").write_text(f.read_text(encoding="utf-8", errors="replace"), encoding="utf-8", newline="\n")
+        res[name] = {"status": "near", "profile": prof}
+    (d / "results.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    return d
 
 
 def candidates(maxscore, maxsize, limit, size_mode=False):
@@ -647,11 +798,16 @@ def main():
     ap.add_argument("--size", action="store_true", help="also try functions whose draft has the wrong size")
     ap.add_argument("--from", dest="from_dir", help="use the C files/results of this directory instead of build/hunt/best")
     ap.add_argument("--quick", action="store_true", help="cap the stack-slot sizes tried (4x faster)")
+    ap.add_argument("--pool", help="text file, one line per function: NAME<TAB>PROFILE<TAB>FILE.c (any near-miss, "
+                    "e.g. agent best files); copied to build/nearfix/pool and run from there")
     a = ap.parse_args()
     global STACK_MAX
     if a.quick:
         STACK_MAX = 128
-    if a.from_dir:
+    if a.pool:
+        a.from_dir = str(_load_pool(a.pool))
+        names = a.names or list(json.loads((Path(a.from_dir) / "results.json").read_text(encoding="utf-8")))[: a.n]
+    elif a.from_dir:
         r = json.loads((Path(a.from_dir) / "results.json").read_text(encoding="utf-8"))
         want = ("near", "size") if a.size else ("near",)
         rows = sorted((v.get("k", [1, 9999])[1] if v.get("status") == "near" else 300 + v.get("k", [1, 0])[1], n)
