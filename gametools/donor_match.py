@@ -45,6 +45,7 @@ import donorlib  # noqa: E402
 import auto_match as am  # noqa: E402
 import probe_compiler as pc  # noqa: E402
 from pipeline_lock import journal_begin, journal_created, journal_end  # noqa: E402
+from safeio import write_retry  # noqa: E402
 
 BISECT_MINUTES = 30.0
 
@@ -258,6 +259,8 @@ def data_symbol(addr: int, syms: dict[int, str]) -> str | None:
 _RUNTIME: dict[str, dict[str, str]] = {}
 AUTO_NAME = re.compile(r"(func|data)_(ov\d+_)?[0-9a-f]{8}$")
 AUTO_FUNC = re.compile(r"(func|lbl)_(ov\d+_)?[0-9a-f]{8}(_unk)?$")
+# a free C++ function whose donor name is only a placeholder: _Z16unkfunc_02121100i -> (16, unkfunc_02121100, i)
+PLACEHOLDER_CPP = re.compile(r"_Z(\d+)((?:unk_?func|func|sub|FUN|fn|unk)_(?:ov\d+_)?[0-9A-Fa-f]{6,8})(.*)$")
 
 
 def runtime_calls(name: str, rename: dict, pre: str | None, syms: dict[int, str]) -> str:
@@ -272,6 +275,13 @@ def runtime_calls(name: str, rename: dict, pre: str | None, syms: dict[int, str]
             tn = rename[s]
             if AUTO_NAME.match(s) or not AUTO_FUNC.match(tn):
                 return f"implicit runtime call {s} (the game calls it {tn})"
+            m = PLACEHOLDER_CPP.match(s)
+            if (m and int(m.group(1)) == len(m.group(2)) and pre and m.group(2) not in rename
+                    and re.search(rf"\b{re.escape(m.group(2))}\b", pre)):
+                # the donor itself had no name for it (unkfunc_02121100): rename it in the source to the game's
+                # name, so the game symbol becomes _Z13func_020370e0i instead of another game's address
+                rename[m.group(2)] = tn
+                s = f"_Z{len(tn)}{tn}{m.group(3)}"
             if s in names or taken.get(s, tn) != tn:
                 return f"implicit runtime call {s} (the game already has a {s})"
             todo[tn] = s
@@ -296,8 +306,7 @@ def add_new_symbols(sources: list[str]) -> int:
     lines = [f"{name} kind:{kind} addr:0x{addr:08x}\n" for addr, (name, kind) in sorted(_NEW_SYMS.items())
              if re.search(rf"\b{name}\b", text)]
     if lines:
-        with project.SYMBOLS.open("a", encoding="utf-8", newline="\n") as f:
-            f.writelines(lines)
+        write_retry(project.SYMBOLS, project.SYMBOLS.read_bytes() + "".join(lines).encode("utf-8"))
     return len(lines)
 
 
@@ -703,17 +712,15 @@ def declare(entries: dict[str, tuple[str, str]], keep: list[str], sources: dict[
             compilers_backup: bytes) -> None:
     """delinks.txt and compilers.txt = the backups + the entries of `keep`; only the files of `keep` stay in
     src/donor/ (the build compiles every source file, declared or not)."""
-    project.DELINKS.write_bytes(delinks_backup)
-    project.COMPILERS_TXT.write_bytes(compilers_backup)
-    with project.DELINKS.open("a", newline="\n") as f:
-        f.writelines(entries[k][0] for k in keep)
-    with project.COMPILERS_TXT.open("a", newline="\n") as f:
-        f.writelines(entries[k][1] for k in keep)
+    # one write per file, retried (write_retry): Windows refused delinks.txt for a moment once ("[Errno 22]")
+    # and the crash threw away 732 matches verified by a 30-minute bisection
+    write_retry(project.DELINKS, delinks_backup + "".join(entries[k][0] for k in keep).encode("utf-8"))
+    write_retry(project.COMPILERS_TXT, compilers_backup + "".join(entries[k][1] for k in keep).encode("utf-8"))
     for rel, text in sources.items():
         if rel in keep:
             # not rewritten when it did not change: a new date makes ninja compile it again, at every step of a bisection
             if not (ROOT / rel).exists() or (ROOT / rel).read_text(encoding="utf-8") != text:
-                (ROOT / rel).write_text(text, encoding="utf-8", newline="\n")
+                write_retry(ROOT / rel, text)
         else:
             (ROOT / rel).unlink(missing_ok=True)
 
@@ -920,6 +927,8 @@ def main():
         futures = {ex.submit(work, f): i for i, f in enumerate(todo)}
         for done, fut in enumerate(as_completed(futures), 1):
             f = todo[futures[fut]]
+            if fut.cancelled():  # --max reached: the functions not started are left for the next batch
+                continue
             r, lines = fut.result()
             logs[futures[fut]] = lines
             if args.v:
@@ -983,10 +992,10 @@ def main():
         for f in created:
             f.unlink(missing_ok=True)
         for f, data in saved.items():
-            f.write_bytes(data)
+            write_retry(f, data)
         print("runtime names undone", flush=True)
     if not kept:
-        project.SYMBOLS.write_bytes(symbols_backup)  # the data symbols added for the matches
+        write_retry(project.SYMBOLS, symbols_backup)  # the data symbols added for the matches
     journal_end()
     print(f"OK: {len(kept)} functions reused from other decompilations." if kept else "Nothing added.")
 
