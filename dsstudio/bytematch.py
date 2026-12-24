@@ -28,15 +28,21 @@ START, END = "<!-- bytematch:start -->", "<!-- bytematch:end -->"
 MONO_REPO = "liolu/All-nds-decomp-games"  # one ByteMatch project for the whole repository, one version per game
 
 
-def _own_project(g) -> str:
-    """The game's own ByteMatch project: `bytematch = "owner/repo"` in game.toml AND an upload token saved for it.
-    The shared All-nds project was cancelled (2026-11-30: one project per game again); without this, an All-nds game
-    went to MONO_REPO, which has no token, and upload() returned False without a word."""
+def _declared(g) -> str:
+    """The `bytematch = "owner/repo"` of the game's game.toml, '' without one."""
     toml = g.path / "game.toml"
     if not toml.exists():
         return ""
     m = re.search(r'^bytematch\s*=\s*"([^"]+)"', toml.read_text(encoding="utf-8", errors="replace"), re.M)
-    return m.group(1) if m and m.group(1) in tokens() else ""
+    return m.group(1) if m else ""
+
+
+def _own_project(g) -> str:
+    """The game's own ByteMatch project: `bytematch = "owner/repo"` in game.toml AND an upload token saved for it.
+    The shared All-nds project was cancelled (2026-11-30: one project per game again); without this, an All-nds game
+    went to MONO_REPO, which has no token, and upload() returned False without a word."""
+    repo = _declared(g)
+    return repo if repo in tokens() else ""
 
 
 def repo_of(g) -> str:
@@ -72,7 +78,9 @@ def tokens() -> dict:
 
 
 def set_token(g, token: str) -> str:
-    repo = repo_of(g)
+    # The declared project first: before its first token, repo_of() still answers MONO_REPO, and the token was filed
+    # under the shared project.
+    repo = _declared(g) or repo_of(g)
     if not repo:
         raise SystemExit(f"{g.id} n'a pas de depot GitHub : publiez-le d'abord")
     if not token.startswith("bm_"):
@@ -124,6 +132,7 @@ PAGES = {
     "cooking-mama": ("Cooking Mama", "Cooking Mama", 2006),
     "eyeshield-21": ("Eyeshield 21: Max Devil Power!", "Eyeshield 21", 2005),
     "dragon-ball-origins": ("Dragon Ball: Origins", "Dragon Ball", 2008),
+    "grand-theft-auto-chinatown-wars": ("Grand Theft Auto: Chinatown Wars", "Grand Theft Auto", 2009),
 }
 REGIONS = {"E": "USA", "P": "Europe", "J": "Japan", "F": "France", "D": "Germany", "X": "Spanish",
            "S": "Spain", "I": "Italy", "U": "Australia", "Y": "Europe", "V": "Europe"}
