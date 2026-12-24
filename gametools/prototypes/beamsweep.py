@@ -10,7 +10,7 @@ machine code, each new one is expanded once, and a draft may be a little worse t
 Reads and updates build/hunt/abi_near[_ov].json, exact ones go to build/hunt/versionsweep/found_beam.json (sweepcommit.py).
 Why: Hotel Dusk, 2026-12-24.
 """
-import argparse, json, re, sys, time
+import argparse, json, os, re, sys, time
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -18,22 +18,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import abisweep  # noqa: E402
 import armsweep  # noqa: E402
 import shapes  # noqa: E402
+import shapes_o1  # noqa: E402
 
 LIMIT = 160  # variants of one draft
 
 
 def expand(job):
     (name, size, addr), asm, src, cpp, target = job
-    out = []
+    out, o1 = [], False
     try:
-        out = armsweep.variants(src, asm)
+        o1 = bool(os.environ.get('SHAPES_O1'))
+        out = shapes_o1.variants(src, asm)[:LIMIT * 3] if o1 else []
+        out += armsweep.variants(src, asm)
         c, cc = abisweep.improve(((name, size, addr), asm, src, cpp, True))
         out += [x[3] for x in (cc if cpp else c)]
         if cpp and (p := shapes.plain_c(src)):
             out += []
     except Exception as e:  # noqa: BLE001 - one odd draft must not end the run
         print('expand', name, repr(e)[:150], flush=True)
-    return name, cpp, list(dict.fromkeys(out))[:LIMIT]
+    return name, cpp, list(dict.fromkeys(out))[:LIMIT * (1 + 3 * o1)]
 
 
 def judge(job):
@@ -53,6 +56,8 @@ def main():
     ap.add_argument('-j', type=int, default=10)
     a = ap.parse_args()
     t0 = time.time()
+    if '-O1' in a.prof:
+        os.environ['SHAPES_O1'] = '1'  # read by the workers
     am, vs = abisweep.am, abisweep.vs
     import workbench as wb
     ver, _, extra = a.prof.partition(' ')

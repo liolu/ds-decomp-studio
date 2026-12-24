@@ -638,6 +638,28 @@ functions out of the count until the real source is written.
 The search tools mark what they add (`hunt_pad`, `hunt_t`, `hunt_v`), so the checker finds it. Do not rename a probe
 to hide it: replace it.
 
+### Games built at -O1 (Toy Shop Tycoon, 2026-12-24)
+
+- **o1-symoff** profile `2.0/sp1p5 -O1,s -sym off`: loads in source order (`mov r2, #0; ldr r1, =x`), loops entered by `b test`
+  with the test at the bottom, no conditional execution. `-sym on` (our default) turns the peephole pass off at -O1:
+  `mov r4, r0; cmp r4, #0` where the game has `movs r4, r0`. Every version at -O4: 4 exact drafts of 941; with it: 239, then
+  600+. `versionsweep.py` tries it on every game. `-opt peephole`, `-flag opt_peephole` and the pragmas change nothing.
+- **o1-shapes** `prototypes/shapes_o1.py` (used by `beamsweep.py --prof "... -O1..."`): goto loops as `while` (over half of the
+  drafts left), `if ((p = new(n)) != 0)`, member reads kept in a variable before the call (inlined functions evaluate their
+  arguments last to first), structures of 8 and 12 bytes copied, s64 stores.
+- **sinitgen** `prototypes/sinitgen.py ASM_DIR --prof P`: the `__sinit_*` that are only calls, C from the disassembly (75 of 75),
+  then `workbench.py submit-many build/hunt/sinit`.
+- **normalize / rulesweep** `prototypes/normalize.py --prof P` rewrites the drafts in the shapes above; `prototypes/rulesweep.py
+  --prof P --save` tries each named rule of `shapes_o1.py` alone, in greedy rounds, and prints how many drafts each one helps
+  (first round here: 145 closer, 30 exact). Then `armsweep.py abisweep --near`, `famport.py`, `sweepcommit.py`.
+- **text_var** a constant address used twice in a row stays in a register only when a variable holds it
+  (`const char *p = data_X; f(s, p, strlen(p))`); the address of a named object is loaded again each time.
+- **ipa-file** a constructor inlined only where it is used once in the file is `-ipa file`. Seen on the TinyXML 2.5.2 (zlib) inside
+  this game: 54 functions exact without it, 66 with it. No effect on a draft alone in its file (0 of 256): it needs the whole
+  source file, or the inline function defined in the one-function file.
+- **embedded library** strings such as `tinyxmlparser.cpp` name a public library: compile its sources with the game settings,
+  compare every function, take the names of the callees from the relocations (`names.apply`), one function per file.
+
 ### Functions `dsd init` missed (ARM games)
 
 - **text-holes** `prototypes/findfuncs.py` (report, then `--write`): run it first on a new game. `dsd init` stops at the first function it

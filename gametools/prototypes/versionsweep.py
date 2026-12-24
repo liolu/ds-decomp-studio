@@ -13,6 +13,8 @@ masked, so only the ROM verify proves a match.
 Why (2026-12-22): every game.toml says 2.0/sp1p5 (new_game.py default) and auto_match assumes it. On 7 new games the
 right version was 1.2 for three and dsi for one; 12,078 functions matched with no manual work. -O2,p wins a few
 functions on every game: a bias of m2c drafts, not a proof of the game's flags.
+Pass 1 also tries -O1,s -sym off (2.0, 1.2, dsi): Toy Shop Tycoon (2026-12-24), 4 exact drafts of 941 at -O4 with the 25 versions,
+the code of the game itself is -O1,s. Its sign: loads stay in source order (`mov r2, #0; ldr r1, =x`), never scheduled.
 --thumb: the Thumb functions of the main module, with every build + -thumb (report found_thumb.json).
 --overlays: the ARM functions of the ITCM and of every overlay instead of the main module (matches in
 build/hunt/versionsweep/ov, integrated by `workbench.py submit-many`, then `match.py verify`). First run 2026-12-23,
@@ -224,9 +226,12 @@ def main():
         some = random.Random(1).sample(some, min(a.sample, len(some)))
         vers = [(f'{x.name}/{y.name}', th) for x in sorted(am.MWCC_ROOT.iterdir()) if x.is_dir()
                 for y in sorted(x.iterdir()) if (y / 'mwccarm.exe').exists()]
+        # a game built without scheduling (-O1): nothing matches at -O4 with any version; at -O1 debug info (-sym on, the
+        # default here) also turns the peephole pass off: `mov r4, r0; cmp r4, #0` instead of `movs r4, r0`
+        vers += [(v, f'-O1,s -sym off {th}'.strip()) for v in ('2.0/sp1p5', '1.2/sp3', 'dsi/1.1') if (am.MWCC_ROOT / v / 'mwccarm.exe').exists()]
         r1 = sweep(some, vers, a.j)
         for p in vers:
-            print(f'  {p[0]:12}{exact(r1[p]):5} / {len(some)}')
+            print(f'  {am.prof_str(p):18}{exact(r1[p]):5} / {len(some)}')
         rank = sorted(vers, key=lambda p: (-exact(r1[p]), p[0] != am.COMPILERS[0][0]))
         top = exact(r1[rank[0]])
         keep, seen = [], set()
@@ -243,7 +248,7 @@ def main():
             if more[p] < 3:
                 break
             keep.append(p)
-        profs = keep + [(keep[0][0], f'-O4,s {th}'.strip()), (keep[0][0], f'-O2,p {th}'.strip())]
+        profs = list(dict.fromkeys(keep + [(keep[0][0], f'{o} {th}'.strip()) for o in ('-O4,s', '-O2,p', '-O1,p')]))
         r2 = sweep(drafts, profs, a.j)
         base = r2[profs[0]]
         for p in profs:

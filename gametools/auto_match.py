@@ -1440,8 +1440,9 @@ _COMMENTS = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 
 def is_cpp_source(source: str) -> bool:
     """C++ when the source gives a function C linkage (`extern "C"`, which C cannot write): the C++ files of a game
-    (src/**/*.cpp) keep C names that way, so their twins (clone_match) go to .cpp files too."""
-    return bool(re.search(r'\bextern\s*"C"', _COMMENTS.sub(" ", source)))
+    (src/**/*.cpp) keep C names that way, so their twins (clone_match) go to .cpp files too. A qualified name
+    (`TiXmlNode::GetDocument`) is C++ as well."""
+    return bool(re.search(r'\bextern\s*"C"|\b[A-Za-z_]\w*::~?[A-Za-z_]', _COMMENTS.sub(" ", source)))
 
 
 def globalize_called_labels(source: str) -> int:
