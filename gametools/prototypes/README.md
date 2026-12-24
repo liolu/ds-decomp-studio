@@ -18,6 +18,11 @@ Current prototypes (details in each docstring and in `../TECHNIQUES.md`):
 
 | file | runs in protorun | what |
 |---|---|---|
+| versionsweep.py | no (whole game) | also `--overlays --thumb`: every open Thumb function of the overlays in one run (GTA Chinatown Wars: 21,441 raw drafts exact) |
+| sweepcommit.py | no (whole game) | every `found*.json` report integrated at once, one build, culprits dropped, ROM check (6,000 functions in 4 minutes) |
+| abisweep.py | no (whole game) | signatures of every function from the disassembly, ARM and Thumb, given to m2c; then repairs of its usual errors, 8-byte member pointers by value, C++ virtual calls (GTA: +13,000) |
+| famport.py | no (whole game) | matched function -> its twins, numbers and symbols changed (GTA: 160 of 174); `--list N` = open families worth the most |
+| bulkperm.py | no (whole game) | decomp-permuter mutations, hundreds of variants per compiler call, one draft per family |
 | arrayglobal.py | yes | `extern T data_X;` -> `extern s32 data_X[];`, `extern T X[]; X->f` and `extern const` variants, any global name (HoM: 3 matches out of 51 near misses; r55 variants recover SND_RecvCommandReply and mtx_RotateX) |
 | bitfield.py | yes | m2c shift pairs -> bitfield reads (dead end on HoM: code unchanged) |
 | m2cstride.py | yes | m2c `&data_X + E` on an `M2C_UNK` (s32) global is scaled by 4: `(s8 *)&data_X + E` (HoM r55: 7 of 31 raw drafts closer) |

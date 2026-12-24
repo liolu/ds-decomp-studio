@@ -17,6 +17,8 @@ inlined at every return) as an extra `.text` section of its own, which the origi
 `-nodead` link keeps (HoM func_ov123_020d4b78: `Vec::~Vec`, 0x18 bytes, the overlay shifts). When a source
 object's `.text` sections are larger than its delinks range and removing the ones nothing references makes it
 exactly that size, the copy is linked with those sections emptied. Objects that already fit are never touched.
+`merge_objects = true` in game.toml: ld_merge.py joins the objects first (games with thousands of files: the link of
+GTA Chinatown Wars, 21,441 files, went from more than 10 minutes to 8 seconds). Off by default.
 Then it runs the linker command with the lcf / @objects arguments replaced. Nothing to do -> runs it unchanged.
 Inputs are never modified (no ninja dirty loop).
 """
@@ -175,7 +177,9 @@ def main():
             d = dead_sections(Path(p), rng[name][1] - rng[name][0])
             if d:
                 dead[name] = d
-    if not aligns and not extra and not dead:
+    toml = Path('game.toml')
+    merge = toml.exists() and re.search(r'^merge_objects\s*=\s*true', toml.read_text(encoding='utf-8'), re.M)
+    if not aligns and not extra and not dead and not merge:
         sys.exit(subprocess.call(cmd))
     # a symbol inside a data object (struct field named by matched C, prototypes/fieldgap.py) goes right after that
     # object in the lcf: mwld binds an absolute symbol set outside a section to an arbitrary one (dsd check symbols)
@@ -230,6 +234,11 @@ def main():
         if extra and l.strip() == 'SECTIONS {':
             new_lcf += ['    ' + x for x in extra]
             extra = []
+    if merge:
+        import ld_merge
+        for old in out.glob('_merged_*.o'):
+            old.unlink()
+        new_lcf, new_paths = ld_merge.merge(new_lcf, new_paths, rng, out)
     (out / lcf.name).write_text('\n'.join(new_lcf) + '\n', encoding='utf-8')
     (out / objfile.name).write_text('\n'.join(new_paths) + '\n', encoding='utf-8')
     cmd[lcf_i] = str(out / lcf.name)

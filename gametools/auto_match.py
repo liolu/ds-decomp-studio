@@ -287,6 +287,10 @@ def restore_leading_args(source: str, name: str) -> str:
         if idx is None:
             return source  # unexpected form (e.g. stack arguments): leave untouched
         by_index[int(idx.group(1))] = p
+    if max(by_index) > 15:
+        # `arg33590848`: m2c read a wrong stack offset. The list below took gigabytes and never ended (GTA
+        # Chinatown Wars, 9 functions, 2026-12-24)
+        return source
     fixed = [by_index.get(i, f"s32 arg{i}") for i in range(max(by_index) + 1)]
     return source[:m.start(2)] + ", ".join(fixed) + source[m.end(2):]
 
