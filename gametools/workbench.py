@@ -407,10 +407,9 @@ def compile_one(source: str, profile: str) -> tuple[bytes | None, str, Path | No
                        shell=True)
     msg = ((r.stdout or "") + (r.stderr or "")).strip()
     obj = t / "f.o"
-    th = thunkobj.marker(source) if obj.exists() and r.returncode == 0 else None
-    if th:  # C++ this-adjusting thunk: the build cuts the object down to the thunk (tools/thunkobj.py)
+    if obj.exists() and r.returncode == 0:  # `thunkobj:` marker: the build cuts the object down (tools/thunkobj.py)
         try:
-            thunkobj.rewrite(obj, obj, *th)
+            thunkobj.rewrite_source(source, obj)
         except SystemExit as e:
             msg += f"\nthunkobj: {e}"
     return (obj.read_bytes() if obj.exists() and r.returncode == 0 else None), msg, (obj if obj.exists() else None), tmp
@@ -677,7 +676,8 @@ def cmd_submit_many(a) -> None:
     done = []
     state = {"build": ""}
     files = [project.ARM9 / "delinks.txt", project.ARM9 / "itcm" / "delinks.txt", *sorted(OVL_DIR.glob("ov*/delinks.txt")), am.COMPILERS_TXT,
-             project.SYMBOLS]  # integrate() may globalize a called label (lbl_ADDR)
+             project.SYMBOLS, project.ARM9 / "symbols.txt"]  # integrate() may globalize a called label (lbl_ADDR); ehown marks
+    # exception records local in the main module's symbols
 
     def attempt(group):
         """Integrates `group` and builds once (modules only, no ROM): kept if every module is byte-identical,
@@ -754,7 +754,8 @@ def cmd_submit_many(a) -> None:
     # `-Cpp_exceptions on` files emit their own .exceptix / .exception entries, which the data files already hold: they
     # break every group they are in, and find_culprits then blames the data files, not them (HoM r57 batch 2: two such
     # files turned one build into nine). Each is tried alone, after the rest.
-    eh = [it for it in items if "-Cpp_exceptions on" in it[2].split("\n", 1)[0]]
+    # A `thunkobj: keep` source brings no table (tools/thunkobj.py empties it): it goes with the rest.
+    eh = [it for it in items if "-Cpp_exceptions on" in it[2].split("\n", 1)[0] and not thunkobj.KEEP.search(it[2])]
     items_plain = [it for it in items if it not in eh]
     with pipeline_lock("workbench"):
         kept = solve(items_plain)

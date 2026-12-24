@@ -38,6 +38,14 @@ def obj_sizes(obj: Path) -> dict[str, int]:
     return out
 
 
+def main_bytes(addr: int, size: int) -> bytes:
+    """Bytes of the main module (probe_compiler.target_bytes reads the module selected last, maybe an overlay)."""
+    import project
+    base = project.arm9_base()
+    data = (project.EXTRACT / "arm9" / "arm9.bin").read_bytes()
+    return data[addr - base: addr - base + size]
+
+
 def ranges(name: str, addr: int, source: str, profile: str, delinks: Path) -> list[tuple[str, int, int]] | str:
     import workbench as wb
     import probe_compiler as pc
@@ -59,8 +67,11 @@ def ranges(name: str, addr: int, source: str, profile: str, delinks: Path) -> li
         return []
     if nix != 12:
         return f".exceptix of 0x{nix:x} bytes (several functions): not handled"
-    tbl = pc.target_bytes(ix[0], ix[1] - ix[0])
-    ent = next((ix[0] + o for o in range(0, len(tbl) - 11, 12) if struct.unpack_from("<I", tbl, o)[0] == addr), None)
+    tbl = main_bytes(ix[0], ix[1] - ix[0])
+    hits = [ix[0] + o for o in range(0, len(tbl) - 11, 12) if struct.unpack_from("<I", tbl, o)[0] == addr]
+    ent = hits[0] if hits else None
+    if len(hits) > 1:  # overlays loaded at the same address: which entry is this one's is not known from the address
+        return f"{len(hits)} .exceptix entries for 0x{addr:08x}"
     if ent is None:
         return f"no .exceptix entry for 0x{addr:08x}"
     out = [(".exceptix", ent, ent + 12)]
@@ -138,6 +149,10 @@ def cut(delinks: Path, root: Path, sec: str, lo: int, hi: int, symbols: dict[int
         text = text[:m.start()] + "\n".join(entries) + text[m.end():]
         delinks.write_text(re.sub(r"\n{3,}", "\n\n", text), encoding="utf-8", newline="\n")
         return None
+    # nobody's range (a game whose exception data was never written as arrays: Valkyrie Profile): nothing to cut
+    held = re.findall(rf"^[ \t]+{re.escape(sec)}\s+start:0x([0-9a-f]+) end:0x([0-9a-f]+)", text.split("\n\n", 1)[-1], re.M)
+    if not any(int(s, 16) < hi and lo < int(e, 16) for s, e in held):
+        return None
     return f"no src/data file holds {sec} 0x{lo:08x}-0x{hi:08x}"
 
 
@@ -149,6 +164,8 @@ def symbol_names(symbols: Path) -> dict[int, str]:
 
 
 def claim(name: str, addr: int, source: str, profile: str, delinks: Path, root: Path) -> str:
+    if delinks.parent.parent.name == "overlays":
+        return ""  # its tables are in the main module, and dsd refuses one file in two modules
     r = ranges(name, addr, source, profile, delinks)
     if isinstance(r, str):
         print(f"ehown: {name}: {r}", file=sys.stderr)
@@ -163,7 +180,14 @@ def claim(name: str, addr: int, source: str, profile: str, delinks: Path, root: 
             return ""
     for sec, lo, hi in r:
         cut(delinks, root, sec, lo, hi, syms, write=True)
-    return "".join(f"    {sec}{' ' * max(1, 12 - len(sec))}start:0x{lo:08x} end:0x{hi:08x}\n" for sec, lo, hi in r)
+    symfile = delinks.parent / "symbols.txt"  # mwcc emits its record as a local symbol: dsd check symbols compares that
+    text = symfile.read_text(encoding="utf-8")
+    at = "|".join(f"{lo:08x}" for _sec, lo, _hi in r)
+    fixed = re.sub(rf"^(@E[TX]@\S+ kind:data\S* addr:0x(?:{at}))$", r"\1 local", text, flags=re.M)
+    if fixed != text:
+        symfile.write_text(fixed, encoding="utf-8", newline="\n")
+    lines = "".join(f"    {sec}{' ' * max(1, 12 - len(sec))}start:0x{lo:08x} end:0x{hi:08x}\n" for sec, lo, hi in r)
+    return lines
 
 
 def clean_orphans(root: Path, delinks_files: list[Path]) -> list[str]:

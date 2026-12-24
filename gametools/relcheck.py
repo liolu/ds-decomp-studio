@@ -43,6 +43,15 @@ def check(name, src, prof):
     mangled = sorted(s for s in every if re.search(r'^_Z\d|__F|__\d+[A-Za-z_]', s) and s not in known)
     if mangled:
         return False, [], cand, f'MANGLED: {mangled} not in symbols.txt (declare them inside extern "C")'
+    # any other name the game does not have (a template placeholder left in, `CALL(...)`): the judge masks bl targets,
+    # the link then fails (Valkyrie func_ov008_020c7164, 2026-12-24). Names the object defines itself are fine.
+    nm = subprocess.run(['arm-none-eabi-nm', '-u', str(obj)], capture_output=True, text=True).stdout
+    undefined = {l.split()[-1] for l in nm.splitlines() if l.split()} & every
+    lcf = {m for f in ROOT.glob('config/**/lcf_symbols.txt')
+           for m in re.findall(r'^(\S+)\s*=', f.read_text(encoding='utf-8'), re.M)}
+    unknown = sorted(u for u in undefined - set(known) - lcf if not re.fullmatch(r'OVERLAY_\d+_ID', u))  # dsd's lcf has these
+    if unknown:
+        return False, [], cand, f'UNKNOWN NAME: {unknown} not in symbols.txt'
     info = json.loads(subprocess.run([sys.executable, str(HERE / 'workbench.py'), 'info', name], capture_output=True,
                                      text=True, cwd=ROOT).stdout.lstrip('\ufeff'))
     if not (info.get('asm') or '').strip():

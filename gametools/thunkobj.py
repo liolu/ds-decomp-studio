@@ -14,6 +14,16 @@ delinked override's name). Names are rewritten in place in .strtab (the mangled 
 workbench judge and the link all see NAME with the target's 16 bytes.
 Found HoM r60 list c1 (2026-12-14): the 15 ov123 thunks func_ov123_020d0874 ... 020d1880 (K = 4).
 
+A second marker keeps one function of a C++ object built with `-Cpp_exceptions on`:
+
+    /* thunkobj: keep NAME */            the function is called NAME already
+    /* thunkobj: keep NAME = SYMBOL */   the function is SYMBOL (a constructor, _ZN..C1Ev), renamed NAME
+
+Every other allocated section is emptied: the C2 copy of a constructor and the object's .exceptix / .exception. The
+game's exception tables are then the ones already in the main module's data (dsd refuses one file in two modules, so
+an overlay function cannot own its entry there). The dropped record has to be compared with the game's beforehand.
+Found Valkyrie Profile vr1 (2026-12-24).
+
 Usage:
     thunkobj.py SOURCE OBJECT -- COMPILER COMMAND...   compile, then rewrite OBJECT if SOURCE has the marker
     thunkobj.py --obj IN.o OUT.o NAME TARGET          rewrite only
@@ -25,6 +35,9 @@ import sys
 from pathlib import Path
 
 MARKER = re.compile(r"/\*\s*thunkobj:\s*(\S+)\s*->\s*(\S+)\s*\*/")
+
+
+KEEP = re.compile(r"/\*\s*thunkobj:\s*keep\s+(\S+?)(?:\s*=\s*(\S+?))?\s*\*/")
 
 
 def marker(source: str):
@@ -91,6 +104,48 @@ def rewrite(src: Path, dst: Path, name: str, target: str) -> None:
     Path(dst).write_bytes(bytes(b))
 
 
+def keep_only(obj: Path, name: str, symbol: str) -> None:
+    b = bytearray(Path(obj).read_bytes())
+    secs = _elf(b)
+    symtab = next(x for x in secs if x["type"] == 2)
+    stroff = secs[symtab["link"]]["off"]
+    syms = []
+    for o in range(symtab["off"], symtab["off"] + symtab["size"], 16):
+        at = stroff + struct.unpack_from("<I", b, o)[0]
+        syms.append((o, bytes(b[at:b.index(0, at)]).decode("latin-1"), at, struct.unpack_from("<H", b, o + 14)[0]))
+    hit = [x for x in syms if x[1] == symbol and 0 < x[3] < len(secs)]
+    if not hit and any(x[1] == name and 0 < x[3] < len(secs) for x in syms):
+        return  # already rewritten
+    if len(hit) != 1:
+        raise SystemExit(f"thunkobj: {obj}: {len(hit)} definitions of {symbol} (want 1)")
+    o, _n, at, keep = hit[0]
+    others = [x[1] for x in syms if x[3] == keep and x[0] != o and b[x[0] + 12] & 0xF == 2 and x[1][:1] != "$"]
+    if others:
+        raise SystemExit(f"thunkobj: {symbol} shares its section with {others}")
+    if name != symbol:
+        if len(name) > len(symbol):
+            raise SystemExit(f"thunkobj: {symbol} is shorter than {name}: give the class a longer name")
+        b[at:at + len(symbol)] = name.encode() + b"\0" * (len(symbol) - len(name))
+    b[o + 12] = (1 << 4) | (b[o + 12] & 0xF)  # GLOBAL
+    for i, x in enumerate(secs):
+        if (x["flags"] & 2 and i != keep) or (x["type"] in (4, 9) and x["info"] != keep and secs[x["info"]]["flags"] & 2):
+            struct.pack_into("<I", b, x["h"] + 20, 0)
+    for so, _name, _at, sh in syms:
+        if 0 < sh < len(secs) and sh != keep and secs[sh]["flags"] & 2:
+            struct.pack_into("<II", b, so + 4, 0, 0)
+    Path(obj).write_bytes(bytes(b))
+
+
+def rewrite_source(source: str, obj: Path) -> None:
+    """Applies the marker of `source`, if it has one, to its object."""
+    m = marker(source)
+    if m:
+        rewrite(obj, obj, *m)
+    k = KEEP.search(source)
+    if k:
+        keep_only(obj, k.group(1), k.group(2) or k.group(1))
+
+
 def main():
     a = sys.argv[1:]
     if a and a[0] == "--obj":
@@ -101,9 +156,7 @@ def main():
     r = subprocess.call(cmd)
     if r:
         sys.exit(r)
-    m = marker(source.read_text(encoding="utf-8", errors="replace"))
-    if m:
-        rewrite(obj, obj, *m)
+    rewrite_source(source.read_text(encoding="utf-8", errors="replace"), obj)
 
 
 if __name__ == "__main__":
