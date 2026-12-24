@@ -19,6 +19,8 @@ C++ seen on near misses of Hotel Dusk (2026-12-24):
 - switches: `break` instead of `return`, no empty `default:` / `case:`
 - guards:   `if (a) return x; ...` = `if (!a) { ... }`; two_tests: `a && b` = nested ifs; inline_temp: a value used once
 - order:    `x += k` one statement later / earlier, `t = *p; p += 1` = `t = *p++`
+- table_width: `*(&data_X + i)` = a table of u16 / s16 / u8... read with a byte offset (Dr Kawashima, 2026-12-24, split_sum too)
+- split_sum: `v = a + b;` = `v = a; v += b;`
 - plain_c:  a C++ draft without a class goes back to C
 """
 import itertools
@@ -696,7 +698,7 @@ def for_loops(src, once=False):
         ind = m[1]
         loop = f'for ({v} = {ini[2]}; {v} {op} {end}; {step[1]})'
         g = re.search(r'^( *)if \([^\n]*\) \{\n( *return[^\n]*;\n)\1\}\n$', between, re.M)
-        w = re.search(rf'^( *)if \([^\n]*\) \{{\n((?: *[^\n{{}}]*;\n)*)$', between, re.M)
+        w = re.search(rf'^( *)if \([^\n]*\) \{{\n((?:[^\n{{}}]*;\n)*)$', between, re.M)
         if g:  # `if (n <= 0) return;` before it, the loop is the end of the function
             b = between[:g.start()]
             out.append(f'{src[:ini.start()]}{b}{ind}{loop} {{\n{body}{ind}}}\n{src[m.end():]}')
@@ -779,10 +781,39 @@ def inline_temp(src):
     return out
 
 
+def table_width(src):
+    out = []
+    for t in ('u16', 's16', 'u8', 's8', 's32'):
+        new = re.sub(r'(?<![\w)])\*\((&data_\w+) \+ (\w+)\)', rf'*({t} *) ((s8 *) \1 + \2)', src)
+        if new == src:
+            break
+        out.append(new)
+    return out
+
+
+def split_sum(src):
+    out = []
+    for m in re.finditer(r'^( +)(\w+) = ([^\n=]*);$', src, re.M):
+        i, v, e = m.groups()
+        d = 0
+        for k, c in enumerate(e):
+            d += (c in '([') - (c in ')]')
+            if not d and e[k:k + 3] in (' + ', ' - ', ' | ', ' & '):
+                a, op, b = e[:k], e[k + 1], e[k + 3:]
+                out.append(src.replace(m[0], f'{i}{v} = {a};\n{i}{v} = {v} {op} ({b});', 1))
+                if op != '-':
+                    out.append(src.replace(m[0], f'{i}{v} = {b};\n{i}{v} = {v} {op} ({a});', 1))
+                break
+        if len(out) > 24:
+            break
+    return out
+
+
 def variants(src, asm):
     out = []
     for f in (lambda: member(src), lambda: result(src, asm), lambda: [y for x in member(src) for y in result(x, asm)], lambda: chained(src),
-              lambda: flag(src), lambda: both(src), lambda: fewer(src), lambda: returned(src), lambda: ptr_bytes(src), lambda: index(src), lambda: walk(src), lambda: floats(src), lambda: narrow(src, asm), lambda: narrow_proto(src, asm), lambda: element(src), lambda: stack_this(src, asm), lambda: switches(src), lambda: lost_case(src, asm), lambda: float_temp(src), lambda: float_loops(src), lambda: float_split(src), lambda: field_temp(src), lambda: for_loops(src), lambda: guards(src), lambda: two_tests(src), lambda: inline_temp(src), lambda: order(src), lambda: signs(src)):
+              lambda: flag(src), lambda: both(src), lambda: fewer(src), lambda: returned(src), lambda: ptr_bytes(src), lambda: index(src), lambda: walk(src), lambda: floats(src), lambda: narrow(src, asm), lambda: narrow_proto(src, asm), lambda: element(src), lambda: stack_this(src, asm), lambda: switches(src), lambda: lost_case(src, asm), lambda: float_temp(src), lambda: float_loops(src), lambda: float_split(src), lambda: field_temp(src), lambda: for_loops(src), lambda: guards(src), lambda: two_tests(src), lambda: inline_temp(src), lambda: order(src), lambda: signs(src),
+              lambda: table_width(src), lambda: split_sum(src)):
         try:
             out += f()
         except Exception as e:  # noqa: BLE001 - a rule that trips on an odd draft gives nothing
