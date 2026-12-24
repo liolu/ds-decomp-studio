@@ -638,6 +638,19 @@ functions out of the count until the real source is written.
 The search tools mark what they add (`hunt_pad`, `hunt_t`, `hunt_v`), so the checker finds it. Do not rename a probe
 to hide it: replace it.
 
+### Functions `dsd init` missed (ARM games)
+
+- **text-holes** `prototypes/findfuncs.py` (report, then `--write`): run it first on a new game. `dsd init` stops at the first function it
+  cannot read (signed jump table `subs; addpl pc, pc`), so later code has no symbol and the percentage ignores it. Check: every `bl`
+  lands on a function start. Higurashi 3 2026-12-24: 996 -> 4,503 functions, the displayed 60.45 % was really about 12 %
+- **abisweep --all-asm** pass a full disassembly (config copy with empty delinks): signatures known went from 1,701 to 4,543
+- **near-repair** `prototypes/errnear.py --prof "1.2/sp3"` between two `armsweep.py abisweep --near`: the drafts that do not compile are often one
+  type away (149 drafts, 104 KB on Dr Kawashima's Brain Training, 2026-12-24).
+- **second-compiler-zone** judge the near misses again with the older builds (1.2/sp2p3, 1.2/base) and look at the addresses of the exact ones:
+  Dr Kawashima is 1.2/sp3, its libraries (0x0209a000 to 0x020c4000, one of them linked twice, 0xD048 apart) are 1.2/sp2p3.
+- **call-variants** `prototypes/armsweep.py rules`: `f(x) op y` split through a local, `(u8)/(u16)` casts removed, pointer/global widths
+  taken from the asm, `if (c) return A; return B;` written as a ternary or inverted
+
 ## Known dead ends (do not retry without a new idea)
 - **bitfield-u32** `prototypes/bitfield.py` (m2c `(u32) (E << A) >> B` -> read through a bitfield struct at E's
   address): HoM 2026-12-04, 15 near misses with such pairs -> the compiled code is identical every time (0 changed).

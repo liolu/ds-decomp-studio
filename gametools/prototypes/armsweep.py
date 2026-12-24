@@ -172,6 +172,36 @@ def struct_return(src):
     return [out.replace('#include "m2c.h"\n', '#include "m2c.h"\nstruct Ret3 {\n    struct {\n        s32 w0, w1;\n    } h;\n    s32 v;\n};\n', 1)] if n else []
 
 
+def call_variants(src, asm, head):
+    """Higurashi 3 (2026-12-24): `f(x) + y` where the ROM keeps the result in its own variable (`mov r1, r0` ... `add r1, r1, r5`)
+    = `(v = f(x), v += y)`; a `(u8)` m2c adds to an argument the ROM passes whole; globals indexed with the wrong width."""
+    out = []
+    for m in itertools.islice(re.finditer(r'\b\w+\(', src[head.end():]), 60):
+        a = head.end() + m.start()
+        e = abisweep.balanced(src, head.end() + m.end() - 1)
+        if not m[0].startswith(('func_', '_Z')) or not isinstance(e, int):
+            continue
+        o = re.match(r' ([-+&|^*]|<<|>>) ((?:\(\w+\) )?\w+)\b(?![\[(])', src[e:])
+        if o:
+            t = f'{src[:a]}(cv = {src[a:e]}, cv {o[1]}= {o[2]}){src[e + o.end():]}'
+            out.append(t.replace(head[0] + '\n', head[0] + '\n    s32 cv;\n', 1))
+    for m in itertools.islice(re.finditer(r'(?:\(s32\) )?\(u(?:8|16)\) (?=\w)', src[head.end():]), 8):
+        a = head.end() + m.start()
+        out.append(src[:a] + src[head.end() + m.end():])
+    for m in itertools.islice(re.finditer(r'^( *)if \((.+)\) \{\n\s*return ([^;{}]+);\n\s*\}\n\s*return ([^;{}]+);', src, re.M), 4):
+        c, neg, x, y = m[2], abisweep.negated(m[2]), m[3], m[4]
+        for t in (f'return ({c}) ? {x} : {y};', f'return ({neg}) ? {y} : {x};', f'if ({neg}) {{\n{m[1]}    return {y};\n{m[1]}}}\n{m[1]}return {x};'):
+            out.append(f'{src[:m.start()]}{m[1]}{t}{src[m.end():]}')
+    kinds = [k for k, r in (('u8', r'\b(?:ldr|str)b'), ('s8', r'\bldrsb'), ('u16', r'\b(?:ldr|str)h'), ('s16', r'\bldrsh')) if re.search(r, asm)]
+    for k in kinds:
+        for m in itertools.islice(re.finditer(r'\(M2C_UNK \*\)|\(s32 \*\)|, (?:s32|u32|M2C_UNK) \*, ', src[head.end():]), 10):
+            a = head.end() + m.start()
+            out.append(src[:a] + re.sub(r'M2C_UNK|[su]32', k, m[0]) + src[head.end() + m.end():])
+        for m in itertools.islice(re.finditer(r'^extern (?:M2C_UNK|s32|u32) (\w+);', src, re.M), 6):
+            out.append(f'{src[:m.start()]}extern {k} {m[1]};{src[m.end():]}')
+    return out
+
+
 def variants(src, asm):
     out = []
     head = re.search(r'^\w[^;\n]*\) \{$', src, re.M)
@@ -218,6 +248,7 @@ def variants(src, asm):
     if RET.search(src):
         out += struct_return(src)
     out += shapes.variants(src, asm)
+    out += call_variants(src, asm, head)
     return [x for x in dict.fromkeys(out) if x != src]
 
 

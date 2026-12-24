@@ -18,6 +18,8 @@ Current prototypes (details in each docstring and in `../TECHNIQUES.md`):
 
 | file | runs in protorun | what |
 |---|---|---|
+| runtimeport.py | no (whole game) | copies the split C runtime (`_dadd`, `_fsub`, `_ll_mod`, `_u32_div_f`...) and the Thumb BIOS swi stubs from Tom and Jerry Tales when the bytes are identical; dry run without `--write` (Higurashi 3: 25/25) |
+| findfuncs.py | no (whole game) | first tool on a new game: declares the ARM functions `dsd init` missed (holes of .text, wrong end of .text), so progress counts all the code (Higurashi 3: 996 -> 4,503 functions) |
 | versionsweep.py | no (whole game) | also `--overlays --thumb`: every open Thumb function of the overlays in one run (GTA Chinatown Wars: 21,441 raw drafts exact) |
 | sweepcommit.py | no (whole game) | every `found*.json` report integrated at once, one build, culprits dropped, ROM check (6,000 functions in 4 minutes) |
 | abisweep.py | no (whole game) | signatures of every function from the disassembly, ARM and Thumb, given to m2c; then repairs of its usual errors, 8-byte member pointers by value, C++ virtual calls (GTA: +13,000) |
