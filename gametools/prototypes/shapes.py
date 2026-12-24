@@ -21,6 +21,7 @@ C++ seen on near misses of Hotel Dusk (2026-12-24):
 - order:    `x += k` one statement later / earlier, `t = *p; p += 1` = `t = *p++`
 - table_width: `*(&data_X + i)` = a table of u16 / s16 / u8... read with a byte offset (Dr Kawashima, 2026-12-24, split_sum too)
 - split_sum: `v = a + b;` = `v = a; v += b;`
+- typed_index, ptr_scale, list_walk, no_args, compound, swap_lines: Cooking Mama (2026-12-24), see each one
 - plain_c:  a C++ draft without a class goes back to C
 """
 import itertools
@@ -809,11 +810,959 @@ def split_sum(src):
     return out
 
 
+SIZES = {'s8': 1, 'u8': 1, 's16': 2, 'u16': 2, 's32': 4, 'u32': 4}
+
+
+def typed_index(src):
+    """`*(s16 *) ((s8 *) &X + (i * 2))` = `((s16 *) &X)[i]`: mwcc turns the byte form into a pointer that steps through the
+    loop and keeps the index of the typed one (Cooking Mama, 2026-12-24: looked like another -O level)."""
+    def one(s):
+        s = re.sub(r'^( *)(\w+) = \(s32\) \((\w+ \* \w+)\);$', r'\1\2 = \3;', s, flags=re.M)
+        # the offset kept in a temporary, the index perhaps already stepped
+        rx, at = re.compile(r'^( *)(\w+) = (\w+) \* (\w+);\n(?:( *)\3 \+= 1;\n)?', re.M), 0
+        while (m := rx.search(s, at)):
+            at = m.start() + 1
+            ind, t, v, k = m[1], m[2], m[3], m[4]
+            rest = s[m.end():]
+            if len(re.findall(rf'^ *{t} = ', s, re.M)) != 1 or not re.search(rf'\+ \(?{t}\)', rest):
+                continue
+            if m[5] is None and re.search(rf'^ *{v} (?:=|\+=|-=) [\s\S]*\b{t}\b', rest, re.M):
+                continue
+            lines = rest.splitlines(True)
+            use = [i for i, l in enumerate(lines) if re.search(rf'\b{t}\b', l)]
+            if m[5] is not None:
+                if any(re.search(rf'\b{v}\b', l) or l.strip() == '}' and len(l) - len(l.lstrip()) < len(ind) for l in lines[:use[-1] + 1]):
+                    continue
+                n = use[-1] + 1
+                while n < len(lines) and len(lines[n]) - len(lines[n].lstrip()) > len(ind):
+                    n += 1
+                lines.insert(n, f'{ind}{v} += 1;\n')
+            s = s[:m.start()] + re.sub(rf'\b{t}\b', f'({v} * {k})', ''.join(lines))
+        s = re.sub(r'\*\(\((M2C_UNK|[su](?:8|16|32)) \*\) ?(\(\([su]8 \*\) ?&?\w+ \+ \([^()]*\)\))\)',
+                   lambda m: f"*({'s32' if m[1] == 'M2C_UNK' else m[1]} *) {m[2]}", s)
+        at = 0
+        while (m := re.compile(r'\*\(([su](?:8|16|32)) \*\) ?\(').search(s, at)):
+            at, d, e = m.end(), 1, m.end()
+            while d and e < len(s):
+                d += (s[e] == '(') - (s[e] == ')')
+                e += 1
+            z = SIZES[m[1]]
+            g = re.fullmatch(r'\([su]8 \*\) ?(&?\w+) \+ (.+)', s[m.end():e - 1])
+            if not g:
+                continue
+            x = g[2]
+            while x[0] == '(' and balanced(x, 0) == len(x):
+                x = x[1:-1]
+            q = re.fullmatch(r'(.+) \* (0x\w+|\d+)', x)
+            if q and not int(q[2], 0) % z and (re.fullmatch(r'\w+', q[1]) or re.fullmatch(ATOM, q[1])):
+                k = int(q[2], 0) // z
+                s = f'{s[:m.start()]}(({m[1]} *) {g[1]})[{q[1]}{"" if k == 1 else f" * {k}"}]{s[e:]}'
+        return s
+    out = [one(src)]
+    out += [y for x in for_loops(src)[-1:] for y in [one(x)]]
+    return out + [y for x in out[:1] for y in for_loops(x)[-1:]]
+
+
+def ptr_scale(src):
+    """m2c counts in bytes, C in elements: `s32 *p; p += 4; p + (i * 0x10)`"""
+    ptr = {m[2]: SIZES.get(m[1], 4) for m in re.finditer(r'\b(M2C_UNK|[su](?:8|16|32)) \*(\w+)(?:;|\)|,| =)', src)}
+    ptr.update({m[2]: 4 for m in re.finditer(r'\b(\w+) \*\*+(\w+)(?:;|\)|,)', src)})
+    s = src
+    for v, z in ptr.items():
+        if z < 2:
+            continue
+
+        def div(m):
+            k = int(m[3], 0)
+            return f'{m[1]}{m[2]}{k // z}' if k and not k % z else m[0]
+        s = re.sub(rf'^( *{v})( [+-]= )(\w+)(?=;)', lambda m: div(m) if m[3][0].isdigit() else m[0], s, flags=re.M)
+        s = re.sub(rf'(\b{v} \+ \(?\w+)( \* )(0x\w+|\d+)\b', div, s)
+    return [s]
+
+
+def list_walk(src):
+    """`loop_3: if (c) { p = next; goto loop_3; } REST` = `for (;;) { if (!c) { REST; break; } p = next; }` or `while (c)`"""
+    out = []
+    for m in re.finditer(r'^(loop_\w+):\n( *)if \(([^\n]*)\) \{\n((?:[^\n]*\n)*?) *goto \1;\n\2\}\n', src, re.M):
+        ind, c, body, rest = m[2], m[3], m[4], src[m.end():]
+        n = negate(c)
+        out.append(f'{src[:m.start()]}{ind}while ({c}) {{\n{body}{ind}}}\n{rest}')
+        end = re.search(r'^( *return[^\n]*;\n)?\}\n', rest, re.M)
+        if end:
+            k = rest[:end.start()]
+            if '{' in k:
+                cut = k.rfind('\n', 0, k.index('{')) + 1
+            else:
+                cut = len(k)
+            ends = [e.end() for e in re.finditer(rf'^{ind}[^ \n][^\n]*;\n', k, re.M)][-6:]
+            for q in dict.fromkeys((len(k), cut, *ends)):
+                out.append(f'{src[:m.start()]}{ind}for (;;) {{\n{ind}    if ({n}) {{\n{indent(indent(k[:q]))}{ind}        break;\n{ind}    }}\n{body}{ind}}}\n{k[q:]}{rest[end.start():]}')
+            out.append(f'{src[:m.start()]}{ind}for (;;) {{\n{ind}    if ({n}) {{\n{indent(indent(rest[:end.start()] + (end[1] or ind + "return;" + chr(10))))}{ind}    }}\n{body}{ind}}}\n}}\n{rest[end.end():]}')
+    return out
+
+
+def no_args(src):
+    """every argument less: registers that only happened to be alive"""
+    out = []
+    for m in re.finditer(r'(?<=[ (=])(func_\w+)\(([^()\n]+)\)(?=[;) ])', src):
+        if ' ' in m[2] and re.match(r'(?:void|[su]\d+|M2C_UNK) ', m[2]):
+            continue
+        out.append(src[:m.start()] + f'{m[1]}()' + src[m.end():])
+    return out[:12]
+
+
+def unsigned_shift(src):
+    """`lsr` on a u16 field: `(u16) x >> 1` = `(u32) x >> 1`"""
+    out = [src[:m.start()] + '(u32) ' + src[m.start() + 6:] for m in re.finditer(r'\(u16\) (?=M2C_FIELD\([^;]*?\) >> )', src)]
+    return out[:8]
+
+
+def compound(src):
+    """`t = F(a); if (t > K) F(a) = (u16) (t - N);` = `F(a) -= N;`"""
+    out, s = [], src
+    for m in re.finditer(r'^( *)(M2C_FIELD\([^;\n]*\)|\*\w+) = (?:\([su]\d+\) )?\(?(\w+) ([-+|&^]) ([^;\n]*?)\)?;$', src, re.M):
+        lhs, t = m[2], m[3]
+        if not re.search(rf'^ *{t} = (?:\(\w+\) )?{re.escape(lhs)};', src, re.M) or m[5].count('(') != m[5].count(')'):
+            continue
+        new = f'{m[1]}{lhs} {m[4]}= {m[5]};'
+        out.append(src.replace(m[0], new, 1))
+        s = s.replace(m[0], new, 1)
+        d = re.search(rf'^ *{t} = (?:\(\w+\) )?{re.escape(lhs)};\n', s, re.M)
+        out.append(re.sub(rf'\b{t}\b(?!;$)', lhs, s[:d.start()] + s[d.end():]).replace(f' {lhs};\n', f' {t};\n', 1))
+    return [*out, s] if out else []
+
+
+def swap_lines(src):
+    """two plain assignments next to each other, the other way round (the first one computed takes the first register)"""
+    out, l = [], src.splitlines(True)
+    a = re.compile(r'^ *(\w+) = [^\n]*;\n$')
+    for i in range(len(l) - 1):
+        x, y = a.match(l[i]), a.match(l[i + 1])
+        if x and y and not re.search(rf'\b{x[1]}\b', l[i + 1]) and not re.search(rf'\b{y[1]}\b', l[i]):
+            out.append(''.join(l[:i] + [l[i + 1], l[i]] + l[i + 2:]))
+    return out[:16]
+
+
+PAREN = r'\([^()]*\)'
+for _i in range(7):
+    PAREN = rf'\((?:[^()]|{PAREN})*\)' if _i == 0 else PAREN.replace(r'\([^()]*\)', r'\((?:[^()]|\([^()]*\))*\)', 1)
+ATOM = rf'(?:M2C_FIELD{PAREN}|\w+(?:{PAREN})?|{PAREN})'
+
+
+def arith(src):
+    """Signed divisions and remainders that m2c leaves as the instructions: magic numbers with the `add` of a negative
+    multiplier, the sign bit added twice, `x % 2^n` (rsb / ror), `x / 2^n`."""
+    def num(x):
+        return int(x, 0)
+
+    def magic(m):
+        k, x, n = num(m['k']), m['x'], num(m['n'])
+        d = round(2 ** (32 + n) / k)
+        return f'({x} / {d})' if d > 1 and abs(d * k - 2 ** (32 + n)) < 2 ** (n + 2) else m[0]
+    s = src
+    s = re.sub(rf'\((?:\(u32\) )?{ATOM} >> 0x1F\) \+ \(\(s32\) \((?:{ATOM} \+ MULT_HI\((?P<k>0x\w+), (?P<x>{ATOM})\)|MULT_HI\((?P<k2>0x\w+), (?P<x2>{ATOM})\) \+ {ATOM})\) >> (?P<n>\w+)\)',
+               lambda m: magic({'k': m['k'] or m['k2'], 'x': m['x'] or m['x2'], 'n': m['n'], 0: m[0]}), s)
+    s = re.sub(rf'(\({ATOM} / \d+\)) \+ \((?:\(u32\) )?{ATOM} >> 0x1F\)', r'\1', s)
+    s = re.sub(rf'\(({ATOM} / \d+)\)(?= [*+)-])', r'(\1)', s)
+    for _ in range(3):  # x - (d * (x / d)), the parentheses doubled or not
+        s = re.sub(r'\(\(([^()]*(?:\([^()]*\))?[^()]*)\)\)', lambda m: f'({m[1]})' if ' / ' in m[1] else m[0], s)
+        s = re.sub(rf'({ATOM}) - \((0x\w+|\d+) \* \(({ATOM}) / (\d+)\)\)', lambda m: f'({m[1]} % {m[4]})' if num(m[2]) == int(m[4]) else m[0], s)
+    s = re.sub(rf'{ATOM} \+ ROTATE_RIGHT\(\(({ATOM}) << (0x\w+)\) - {ATOM}, \2\)', lambda m: f'({m[1]} % {1 << (32 - num(m[2]))})', s)
+
+    def half(m):
+        n, d = num(m['n']), 32 - num(m['r'])  # `x / 32 >> 4` is one shift by 9
+        ok = 0 < d <= n and (num(m['q']) == d - 1 if m['q'] else d == 1)
+        v = f"((s32) {m['x']} / {1 << d})"
+        return (v if n == d else f'({v} >> {n - d})') if ok else m[0]
+    s = re.sub(rf'\(s32\) \((?P<x>{ATOM}) \+ \((?:\(u32\) )?(?:\({ATOM} >> (?P<q>\w+)\)|{ATOM}) >> (?P<r>0x\w+)\)\) >> (?P<n>\w+)', half, s)
+    if s == src:
+        return []
+    out = [s]
+    # `q = x / 30; t = x - 30 * q` in two lines: the sign temporaries are unused now
+    sg = re.sub(r'\bu32 (temp_\w+|var_\w+);', r's32 \1;', s)
+    if sg != s:
+        out.append(sg)
+    return out
+
+
+def table(src):
+    """`*(&data_X + (i * 4))`: bytes again, in elements of the declared type"""
+    ext = {m[2]: SIZES.get(m[1], 4) for m in re.finditer(r'^extern (\w+) (\w+)(?:\[\w*\])?;', src, re.M)}
+
+    def one(m):
+        z, k = ext.get(m[1]), int(m[3], 0)
+        return f'(&{m[1]})[{m[2]}{"" if k == z else f" * {k // z}"}]' if z and not k % z else m[0]
+    s = re.sub(rf'\*\(&(\w+) \+ \(({ATOM}) \* (0x\w+|\d+)\)\)', one, src)
+    return [s] if s != src else []
+
+
+def words_copy(src):
+    """word after word from the same place to the same place = one struct copy (ldm / stm)"""
+    line = re.compile(r'^( *)M2C_FIELD\((&?\w+), s32 \*, (\w+)\) = (?:\(s32\) )?M2C_FIELD\((&?\w+), s32 \*, (\w+)\);\n')
+    l, out, i, sizes = src.splitlines(True), [], 0, set()
+    while i < len(l):
+        n, m = 0, line.match(l[i])
+        if m:
+            a, b = int(m[3], 0), int(m[5], 0)
+            while i + n < len(l) and (g := line.match(l[i + n])) and (g[2], g[4]) == (m[2], m[4]) and (int(g[3], 0), int(g[5], 0)) == (a + 4 * n, b + 4 * n):
+                n += 1
+        if n >= 3:
+            sizes.add(n)
+            out.append(f'{m[1]}*(Words{n} *) ((s8 *) {m[2]} + {a}) = *(Words{n} *) ((s8 *) {m[4]} + {b});\n')
+            i += n
+        else:
+            out.append(l[i])
+            i += 1
+    if not sizes:
+        return []
+    k = next(j for j, x in enumerate(out) if x.startswith('#include'))
+    out.insert(k + 1, ''.join(f'typedef struct {{ s32 w[{n}]; }} Words{n};\n' for n in sorted(sizes)))
+    return [''.join(out)]
+
+
+def call_consts(asm):
+    """{function: [constants given to r0-r3 / the stack at each call, in order]}, None = not a constant"""
+    out, regs, stack = {}, {}, {}
+    pool = dict(re.findall(r'^(\.L_\w+): \.word (\S+)$', asm, re.M))
+    for line in asm.splitlines():
+        line = line.split(';')[0].strip()
+        if line.endswith(':') or line.startswith('.L'):
+            regs, stack = {}, {}
+            continue
+        if m := re.match(r'(?:bl|blx) (\w+)', line):
+            args = []
+            for r in ('r0', 'r1', 'r2', 'r3'):
+                if r not in regs:
+                    break
+                args.append(regs[r])
+            if len(args) == 4:
+                k = 0
+                while k in stack:
+                    args.append(stack[k])
+                    k += 4
+            out.setdefault(m[1], []).append(args)
+            regs, stack = {}, {}
+        elif m := re.match(r'mov (\w+), #(-?\w+)$', line):
+            regs[m[1]] = int(m[2], 0)
+        elif m := re.match(r'mvn (\w+), #(\w+)$', line):
+            regs[m[1]] = ~int(m[2], 0)
+        elif (m := re.match(r'ldr (\w+), (\.L_\w+)$', line)) and m[2] in pool:
+            w = pool[m[2]]
+            regs[m[1]] = int(w, 0) if re.match(r'-?\d', w) else f'&{w}' if re.fullmatch(r'\w+', w) else None
+        elif m := re.match(r'str (\w+), \[sp(?:, #(\w+))?\]', line):
+            stack[int(m[2] or '0', 0)] = regs.get(m[1])
+        elif m := re.match(r'(?:b|bx|pop)\w* ', line):
+            pass
+        elif (m := re.match(r'\w+ (\w+),', line)) and not line.startswith(('cmp', 'tst', 'cmn', 'str')):
+            regs[m[1]] = None
+    return out
+
+
+def set_regs(asm):
+    """{function: [how many of r0-r3 are written after the call before, at each call]}, None when there is no call before"""
+    out, regs, first = {}, set(), True
+    for line in asm.splitlines():
+        line = line.split(';')[0].strip()
+        if m := re.match(r'(?:bl|blx) (\w+)', line):
+            n = next((i for i in range(4) if f'r{i}' not in regs), 4)
+            out.setdefault(m[1], []).append(None if first else n)
+            regs, first = {'r0'}, False  # r0: the result of this call may go straight to the next
+        elif m := re.match(r'(?!cmp|tst|cmn|str|b|pop|push|stm)\w+ (r[0-3]),', line):
+            regs.add(m[1])
+        elif line.startswith('ldm'):
+            regs |= set(re.findall(r'r[0-3]', line.split('{')[-1]))
+    return out
+
+
+def phantom(src, asm):
+    """arguments nobody loads: r1-r3 after another call hold nothing, `f(x, arg1)` was `f(x)`"""
+    out, s = [], src
+    for name, sites in set_regs(asm).items():
+        found = [m for m in re.finditer(rf'(?<![\w&]){name}(?=\()', src) if not re.match(r'(?:extern )?(?:void|[su]\d+|M2C_UNK)[ *]', src[src.rfind('\n', 0, m.start()) + 1:m.start()])]
+        if len(found) != len(sites):
+            continue
+        for m, n in zip(found, sites):
+            e = balanced(src, m.end())
+            have = [a.strip() for a in split_args(src[m.end() + 1:e - 1]) if a.strip()]
+            if n is not None and len(have) > n:
+                out.append((m.end(), e, f"({', '.join(have[:n])})"))
+    for a, e, new in sorted(out, reverse=True):
+        s = s[:a] + new + s[e:]
+    return [s] if out else []
+
+
+def const_args(src, asm):
+    """The constants the code loads right before a call are arguments: a draft that lost them gets them back."""
+    calls = call_consts(asm)
+    out, s, shift = [], src, 0
+    for name, sites in calls.items():
+        found = [m for m in re.finditer(rf'(?<![\w&]){name}(?=\()', src) if not re.match(r'(?:extern )?(?:void|[su]\d+|M2C_UNK)[ *]', src[src.rfind('\n', 0, m.start()) + 1:m.start()])]
+        if len(found) != len(sites):
+            most = [max(sites, key=len)] * len(found) if len({tuple(x) for x in sites}) == 1 else None
+            if not most:
+                continue
+            sites = most
+        for m, want in reversed(list(zip(found, sites))):
+            e = balanced(src, m.end())
+            have = [a for a in split_args(src[m.end() + 1:e - 1]) if a.strip()]
+            want = want[:next((i for i in range(len(have), len(want)) if want[i] is None), len(want))]
+            if len(have) >= len(want):
+                continue
+            new = f"({', '.join([a.strip() for a in have] + [str(w) for w in want[len(have):]])})"
+            out.append((m.end(), e, new))
+    if not out:
+        return []
+    known = set(re.findall(r'\b(?:data|func)_\w+', src))
+    more = sorted({n for _, _, new in out for n in re.findall(r'&(\w+)', new)} - known)
+    head = src.rfind('#include')
+    head = src.index('\n', head) + 1
+    ext = ''.join(f'extern M2C_UNK {n};\n' if n.startswith('data') else f'void {n}();\n' for n in more)
+    for a, e, new in sorted(out, reverse=True):
+        s = s[:a] + new + s[e:]
+    return [x[:head] + ext + x[head:] for x in [s] + [src[:a] + new + src[e:] for a, e, new in out[:6]]]
+
+
+def wide_temps(src):
+    """a temporary that m2c made narrow: the register holds the whole word"""
+    decl = [m for m in re.finditer(r'^    [su](?:8|16) ((?:temp|var)_\w+);$', src, re.M)]
+    if not decl:
+        return []
+    full = re.sub(r'^    [su](?:8|16) ((?:temp|var)_\w+);$', r'    s32 \1;', src, flags=re.M)
+    return [full] + [src[:m.start()] + f'    s32 {m[1]};' + src[m.end():] for m in decl[:10]]
+
+
+def deref_type(src):
+    """`*(a + ((s8 *) &X + b))` reads a byte: the word of the table"""
+    s = re.sub(rf'(?<![\w)])\*(\({ATOM} \+ \(\([su]8 \*\) ?&?\w+ \+ {ATOM}\)\))', r'*(s32 *) \1', src)
+    s2 = re.sub(rf'(?<![\w)])\*(\({ATOM} \+ \(\([su]8 \*\) ?&?\w+ \+ {ATOM}\)\))', r'*(s16 *) \1', src)
+    return [x for x in (s, s2) if x != src]
+
+
+def stack_half(src):
+    return [re.sub(r'(?<![\w)] )\((sp\w+)\)\[', rf'(({t} *) \1)[', src) for t in ('s16', 'u16', 's8', 'u8') if re.search(r'\(sp\w+\)\[', src)]
+
+
+def goto_do(src):
+    """`loop_2: BODY  v += 1; if (v >= K) { REST } goto loop_2;` = `do { BODY v += 1; } while (v < K); REST`, inside out"""
+    s = src
+    for _ in range(6):
+        hit = False
+        for lab in list(re.finditer(r'^(loop_\w+):\n', s, re.M))[::-1]:
+            if len(re.findall(rf'\bgoto {lab[1]};', s)) != 1:
+                continue
+            m = re.search(rf'^( *)if \(([^\n]*)\) \{{\n((?:(?!\1\}})[^\n]*\n)*)\1\}}\n\1goto {lab[1]};\n', s[lab.end():], re.M)
+            if m:
+                body, rest = s[lab.end():lab.end() + m.start()], re.sub(r'^    ', '', m[3], flags=re.M)
+                cond, ind = negate(m[2]), m[1]
+            else:
+                m = re.search(rf'^( *)if \(([^\n]*)\) \{{\n\1    goto {lab[1]};\n\1\}}\n', s[lab.end():], re.M)
+                if not m:
+                    continue
+                body, rest, cond, ind = s[lab.end():lab.end() + m.start()], '', m[2], m[1]
+            if re.search(rf'^ {{0,{max(len(ind) - 1, 0)}}}\S', body, re.M) or body.count('{') != body.count('}'):
+                continue
+            s = f'{s[:lab.start()]}{ind}do {{\n{indent(body)}{ind}}} while ({cond});\n{rest}{s[lab.end() + m.end():]}'
+            hit = True
+            break
+        if not hit:
+            break
+    return [s, *for_loops(s)[-1:]] if s != src else []
+
+
+def zero_first(src, asm):
+    """a state machine: `if (x == 1) { } else if (x == 3) { } else { A }` where the code tests 0 first =
+    `if (x != 0) { if (x == 1) { return; } ... return; } A`"""
+    out = []
+    if not re.search(r'cmp (\w+), #0x0\n\s+b(?:eq|le) \S+\n\s+cmp \1, #', asm):
+        return []
+    for m in re.finditer(r'^( *)if \((?:\([su]\d+\) )?(\w+) == \w+\) \{\n', src, re.M):
+        ind, v = m[1], m[2]
+        pos, arms = m.end(), []
+        while True:
+            e = re.compile(rf'^{ind}\}}( else if \([^\n]*\) \{{| else \{{|)\n', re.M).search(src, pos)
+            if not e or not e[1]:
+                break
+            arms.append(e)
+            pos = e.end()
+            if e[1] == ' else {':
+                e = re.compile(rf'^{ind}\}}\n', re.M).search(src, pos)
+                break
+        if not e or not arms or arms[-1][1] != ' else {':
+            continue
+        head, last = src[m.start():arms[-1].start()] + f'{ind}}}\n', src[arms[-1].end():e.start()]
+        tail = src[e.end():]
+        for op in ('!=', '>'):
+            for ret in ((f'{ind}    return;\n'), ''):
+                out.append(f'{src[:m.start()]}{ind}if ({v} {op} 0) {{\n{indent(head)}{ret}{ind}}} else {{\n{last}{ind}}}\n{tail}')
+            less = re.sub(r'^    ', '', last, flags=re.M)
+            out.append(f'{src[:m.start()]}{ind}if ({v} {op} 0) {{\n{indent(head)}{ind}    return;\n{ind}}}\n{less}{tail}')
+        # the arms in their order, zero as the first one
+        out.append(f'{src[:m.start()]}{ind}if ({v} == 0) {{\n{last}{ind}}} else {head.lstrip()}{tail}')
+        cases = [(m, m.end())] + [(a, a.end()) for a in arms]
+        parts = []
+        for (a, st), (b, _) in zip(cases, cases[1:]):
+            c = re.search(rf'{v} == (\w+)', a[0])
+            if not c:
+                parts = []
+                break
+            parts.append(f'{ind}case {c[1]}:\n{src[st:b.start()]}{ind}    break;\n')
+        if parts:
+            for zero in ('case 0', 'default'):
+                z = f'{ind}{zero}:\n{last}{ind}    break;\n'
+                out += [f'{src[:m.start()]}{ind}switch ({v}) {{\n{x}{ind}}}\n{tail}' for x in (z + ''.join(parts), ''.join(parts) + z)]
+    return out
+
+
+def array_decl(src):
+    """`((s16 *) &X)[i]` with `extern M2C_UNK X;` = `X[i]` with `extern s16 X[];`: the address of a declared array is loaded
+    earlier than that of a cast object (every use of the sine table of Cooking Mama)"""
+    out, s = [], src
+    for x in dict.fromkeys(re.findall(r'\(\([su]\d+ \*\) &(\w+)\)\[', src)):
+        ty = re.findall(rf'\(\(([su]\d+) \*\) &{x}\)\[', s)
+        d = re.search(rf'^extern [^;\n]*\b{x}(?:\[\w*\])?;', s, re.M)
+        if not ty or not d:
+            continue
+        ty = max(set(ty), key=ty.count)
+        s = s[:d.start()] + f'extern {ty} {x}[];' + s[d.end():]
+        s = s.replace(f'(({ty} *) &{x})[', f'{x}[')
+        s = re.sub(rf'&{x}\b(?!\[)', x, s)
+        out.append(s)
+    return out[::-1]
+
+
+RAND = """typedef struct { u32 x; u32 mul; u32 add; } RandCtx;
+static inline u16 rand_max(RandCtx *c, u32 max) {
+    u16 r;
+    c->x = c->mul * c->x + c->add;
+    if (max == 0) {
+        r = (u16) (c->x >> 0x10);
+    } else {
+        r = (u16) (((c->x >> 0x10) * max) >> 0x10);
+    }
+    return r;
+}
+"""
+
+
+def rand_inline(src):
+    """`t = f(); *t = t[1] * *t + t[2]; (u16) (((*t >> 0x10) * K) >> 0x10)` = the linear congruential generator, an inline
+    function: its own locals change the registers around it (Cooking Mama: 100 open functions)"""
+    s, at, head = src, 0, None
+    s = re.sub(r'(M2C_FIELD\(\w+, u32 \*, 0\) >> 0x10\)) << (0x\w+|\d+)\)', lambda m: f'{m[1]} * {1 << int(m[2], 0)})', s)
+    step = re.compile(r'^( *)M2C_FIELD\((\w+), [su]32 \*, 0\) = (?:\([su]32\) )?\(\(M2C_FIELD\(\2, [su]32 \*, 4\) \* M2C_FIELD\(\2, [su]32 \*, 0\)\) \+ M2C_FIELD\(\2, [su]32 \*, 8\)\);\n', re.M)
+    n = 0
+    while (m := step.search(s, at)):
+        at, v = m.end(), m[2]
+        x = rf'(?:\(u32\) )?M2C_FIELD\({v}, [su]32 \*, 0\)'
+        two = re.compile(rf'^( *)if \((\w+) == 0\) \{{\n *(\w+) = (?:\(\w+\) )*\(?{x} >> 0x10\)?;\n\1\}} else \{{\n *\3 = \(u16\) \(\(u32\) \(\({x} >> 0x10\) \* \2\) >> 0x10\);\n\1\}}\n', re.M).match(s, at)
+        if two:
+            s = f'{s[:m.start()]}{two[1]}{two[3]} = rand_max((RandCtx *) {v}, {two[2]});\n{s[two.end():]}'
+            n += 1
+            at = m.start()
+            continue
+        use = re.compile(rf'(?:\(u16\) )?\((?:\(u32\) )?\(\({x} >> 0x10\) \* ({ATOM})\) >> 0x10\)').search(s, at)
+        other = re.compile(rf'^ *{v} = ', re.M).search(s, at)
+        case = re.compile(rf'^( *)switch \((\w+)\) \{{\n\1default:\n *(\w+) = \(u16\) \(\(u32\) \(\({x} >> 0x10\) \* \2\) >> 0x10\);\n *break;\n\1case 0:\n *\3 = [^\n]*{v}[^\n]*;\n(?: *break;\n)?\1\}}\n', re.M).search(s, at)
+        if case and (not other or case.start() < other.start()) and (not use or case.start() <= use.start()):
+            s = f'{s[:m.start()]}{s[m.end():case.start()]}{case[1]}{case[3]} = rand_max((RandCtx *) {v}, {case[2]});\n{s[case.end():]}'
+            n += 1
+            at = m.start()
+            continue
+        if not use or other and other.start() < use.start():
+            continue
+        s = s[:m.start()] + s[m.end():use.start()] + f'rand_max((RandCtx *) {v}, {use[1]})' + s[use.end():]
+        n += 1
+        at = m.start()
+    if not n:
+        return []
+    # the context straight in the argument when it is used once
+    t = s
+    for m in list(re.finditer(r'^ *(\w+) = ((?:\(void \*\) )?func_\w+\(\));\n', s, re.M)):
+        d = re.compile(rf'^ *{m[1]} = |\b{m[1]}\b', re.M)
+        nxt = d.search(s, m.end())
+        if nxt and s[:nxt.start()].endswith('rand_max((RandCtx *) '):
+            again = d.search(s, nxt.end())
+            if not again or again[0].endswith(' = '):
+                t = t.replace(m[0] + s[m.end():nxt.end()], s[m.end():nxt.start()] + m[2].replace('(void *) ', ''), 1)
+    k = src.index('\n', src.rfind('#include')) + 1
+    return [x[:k] + RAND + x[k:] for x in dict.fromkeys((t, s))]
+
+
+def index_inline(src):
+    """`t = i + 0x3A; X[t] ... X[t]` = `X[(u32) (i + 0x3A)] ... X[(u32) (i + 0x3A)]`: mwcc makes the common value itself and
+    gives it another register than a variable; signed, it would fold the constant into the address (Cooking Mama)"""
+    out, s = [], src
+    for m in list(re.finditer(r'^ *(\w+) = (?:\(s32\) )?\(?(\w+ \+ (?:0x\w+|\d+))\)?;\n', src, re.M)):
+        v, e = m[1], m[2]
+        if len(re.findall(rf'^ *{v} (?:=|[-+]=) ', src, re.M)) != 1:
+            continue
+        uses = len(re.findall(rf'\b{v}\b', src)) - 2  # the declaration, this line
+        idx = len(re.findall(rf'\[{v}\]', src))
+        off = len(re.findall(rf'\({v} \* (?:0x\w+|\d+)\)', src))
+        if uses < 1 or idx + off == 0:
+            continue
+        for cast in ('(u32) ', ''):
+            new = re.sub(rf'\b{v}\b', f'({cast}({e}))' if cast else f'({e})', s.replace(m[0], '', 1))
+            new = re.sub(rf'^    \w+ \({re.escape(cast) if cast else ""}\({re.escape(e)}\)\)?;\n' if cast else rf'^    \w+ \({re.escape(e)}\);\n', '', new, flags=re.M)
+            new = new.replace(f'[({cast}({e}))]', f'[{cast}({e})]')
+            out.append(new)
+            if cast:
+                s = new
+    return [s, *out] if out else []
+
+
+def struct_table(src):
+    """`(s8 *) &X + i * 0x2C` = `&((Rec2C *) &X)[i]`: a table of structures (the address is computed or stepped as an element)"""
+    sizes = set()
+
+    def one(m):
+        k = int(m['k'], 0)
+        if k < 6 or k in (8, 16) and False:
+            return m[0]
+        sizes.add(k)
+        return f"(s8 *) &((Rec{k:X} *) {m['x']})[{m['v']}]"
+    s = re.sub(rf"\([su]8 \*\) ?(?P<x>&?data_\w+) \+ \(?(?P<v>{ATOM}) \* (?P<k>0x\w+|\d+)\b(?:(?<=\w)\))?", lambda m: one(m) if m[0].count('(') == m[0].count(')') else m[0], src)
+    if not sizes:
+        return []
+    k = src.index('\n', src.rfind('#include')) + 1
+    head = ''.join(f'typedef struct {{ s32 w[{n // 4}]; }} Rec{n:X};\n' if n % 4 == 0 else f'typedef struct {{ s16 h[{n // 2}]; }} Rec{n:X};\n' if n % 2 == 0 else f'typedef struct {{ u8 b[{n}]; }} Rec{n:X};\n' for n in sorted(sizes))
+    return [s[:k] + head + s[k:]]
+
+
+def back(s, i):
+    """i just after a ')' or a word -> where that operand starts"""
+    while i > 0:
+        if s[i - 1] == ')':
+            i, d = i - 1, 1
+            while d and i > 0:
+                i -= 1
+                d += (s[i] == ')') - (s[i] == '(')
+        elif re.match(r'\w', s[i - 1]):
+            while i > 0 and re.match(r'\w', s[i - 1]):
+                i -= 1
+        else:
+            return i
+        if i == 0 or not re.match(r'[\w)]', s[i - 1]):
+            return i
+    return i
+
+
+def signed_div(src):
+    """`((u32) X >> 0x1F) + (Y / 9)` = the sign fix of a signed division, `Y / 9`; `Y - 9 * (Y / 9)` = `Y % 9`"""
+    s, at = src, 0
+    while (m := re.compile(r' >> 0x1F\) \+ \(').search(s, at)):
+        at = m.end()
+        a, d = m.start(), 1
+        while d and a > 0:
+            a -= 1
+            d += (s[a] == ')') - (s[a] == '(')
+        e = balanced(s, m.end() - 1)
+        q = re.fullmatch(r'\((.+) / (0x\w+|\d+)\)', s[m.end() - 1:e]) if e > 0 else None
+        if not q or d:
+            continue
+        x = s[a + 1:m.start()].replace('(u32) ', '')
+        cast = '(s32) ' if re.search(rf'^    u32 {re.escape(q[1])};', s, re.M) or ' u32 *' in q[1] else ''
+        s = f'{s[:a]}({cast}{q[1]} / {q[2]}){s[e:]}'
+        at = a
+        del x
+    for _ in range(4):
+        # one pair of parentheses too many around a quotient
+        s = re.sub(r'\((\(((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+) / (?:0x\w+|\d+)\))\)', r'\1', s)
+        # v - K * (Y / K)
+        m = re.search(r'\b(\w+) - \((0x\w+|\d+) \* \((?:\(s32\) )?((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+) / (0x\w+|\d+)\)\)', s)
+        if not m or int(m[2], 0) != int(m[4], 0):
+            break
+        s = f'{s[:m.start()]}(s32) {m[1]} % {m[4]}{s[m.end():]}'
+    s = re.sub(r'^ *\w+ = 0x(?:38E38E39|55555556|66666667|2AAAAAAB|51EB851F|92492493|88888889);\n', '', s, flags=re.M)
+    return [s] if s != src else []
+
+
+def copy_tail(src):
+    """`*(Copy112 *) d = *(Copy112 *) s;` then two words by hand = one copy of 120 bytes: ldm / stm finish it"""
+    l, i, sizes = src.splitlines(True), 0, set()
+    while i < len(l):
+        m = re.match(r'^( *)\*\(Copy(\d+) \*\) (.+) = \*\(Copy\2 \*\) (.+);$', l[i].rstrip())
+        n = 0
+        if m:
+            d, s, off = m[3].strip('()'), m[4].strip('()'), 0
+            for j in range(i + 1, min(i + 4, len(l))):
+                g = re.match(r'^ *M2C_FIELD\((.+), [su](8|16|32) \*, (\w+)\) = (?:\(\w+\) )?M2C_FIELD\((.+), [su]\2 \*, (\w+)\);$', l[j].rstrip())
+                w = re.match(r'^ *\*\(Copy(\d+) \*\) (.+) = \*\(Copy\1 \*\) (.+);$', l[j].rstrip())
+                if w and w[2].strip('()') == d and w[3].strip('()') == s:
+                    off += int(w[1])
+                elif g and g[1].strip('()') == d and g[4].strip('()') == s and g[3] == g[5]:
+                    off += int(g[2]) // 8
+                else:
+                    break
+                n += 1
+            if n:
+                k = int(m[2]) + off
+                sizes.add(k)
+                l[i:i + n + 1] = [f'{m[1]}*(Copy{k} *) {m[3]} = *(Copy{k} *) {m[4]};\n']
+        i += 1
+    if not sizes:
+        return []
+    k = next(j for j, x in enumerate(l) if x.startswith('#include'))
+    l.insert(k + 1, ''.join(f'typedef struct {{\n    {"s32 w" if n % 4 == 0 else "s16 h" if n % 2 == 0 else "u8 b"}[{n // 4 if n % 4 == 0 else n // 2 if n % 2 == 0 else n}];\n}} Copy{n};\n'
+                            for n in sorted(sizes) if f'}} Copy{n};' not in src))
+    return [''.join(l)]
+
+
+def arity(src):
+    """a call with fewer arguments than its sisters: the missing one is the 0 or -1 already in a register"""
+    names, out = {}, []
+    for m in re.finditer(r'\b(func_\w+)\(', src):
+        e = balanced(src, m.end() - 1)
+        if e > 0 and src[e:e + 2] != ' {':
+            names.setdefault(m[1], []).append((m.end(), e - 1, len(split_args(src[m.end():e - 1]))))
+    for f, uses in names.items():
+        want = max([u[2] for u in uses] + ([5] if f in FIVE else []))
+        low = [u for u in uses if u[2] == want - 1 and want > 1]
+        if not low:
+            continue
+        for val in ('0', '1', '-1'):
+            s = src
+            for a, b, n in sorted(low, reverse=True):
+                s = s[:b] + (', ' if n else '') + val + s[b:]
+            out.append(s)
+    return out
+
+
+def abs_inline(src):
+    """`if (v < 0) v = -v;` on a value used once = an inline abs(): its result comes first in the sum after it"""
+    s, n = src, 0
+    for m in list(re.finditer(r'^( *)if \((?:\(s32\) )?(\w+) < 0\) \{\n *\2 = 0 - \2;\n\1\}\n', src, re.M)):
+        v = m[2]
+        if len(re.findall(rf'^ *{v} = ', src, re.M)) != 2:
+            continue
+        d = re.search(rf'^ *{v} = (.+);\n', s, re.M)
+        rest = s.replace(m[0], '', 1).replace(d[0], '', 1)
+        rest = re.sub(rf'^    s32 {v};\n', '', rest, flags=re.M)
+        if len(re.findall(rf'\b{v}\b', rest)) == 1:
+            s = re.sub(rf'\b{v}\b', lambda _: f'abs_s32({d[1]})', rest)
+            n += 1
+    if not n:
+        return []
+    k = src.index('\n', src.rfind('#include')) + 1
+    turn = re.sub(r'\((abs_s32\((?:[^()]|\([^()]*\))*\)) \+ (abs_s32\((?:[^()]|\([^()]*\))*\))\)', r'(\2 + \1)', s)
+    turn = re.sub(r'= (abs_s32\((?:[^()]|\([^()]*\))*\)) \+ (abs_s32\((?:[^()]|\([^()]*\))*\));', r'= \2 + \1;', turn)
+    half = re.sub(r'= (abs_s32\((?:[^()]|\([^()]*\))*\)) \+ (abs_s32\((?:[^()]|\([^()]*\))*\));', r'= \2 + \1;', s)
+    return [x[:k] + ABS % body + x[k:] for x in dict.fromkeys((s, turn, half, *(s[:g.start()] + g[2] + ' + ' + g[1] + s[g.end():] for g in re.finditer(r'(abs_s32\((?:[^()]|\([^()]*\))*\)) \+ (abs_s32\((?:[^()]|\([^()]*\))*\))', s)))) for body in ('    if (x < 0) {\n        x = -x;\n    }\n    return x;', '    return x < 0 ? -x : x;')]
+
+
+def or_twice(src, asm):
+    """`x | 0x3700` where the code does `orr #0x1700; orr #0x2000`: an inline setter with a flag (the window registers)"""
+    s = src
+    for m in re.finditer(r'orr (\w+), \w+, #(0x\w+)\n\s+orr \1, \1, #(0x\w+)\n', asm):
+        a, b = int(m[2], 0), int(m[3], 0)
+        if a & b:
+            continue
+        g = re.search(rf'\((\*\((?:volatile )?u16 \*\) ?\w+|\w+) & (~0x\w+)\) \| (?:0x{a | b:X}\b|{a | b}\b)', s)
+        if g:
+            s = f'{s[:g.start()]}or_flag(({g[1]} & {g[2]}) | 0x{a:X}, 1, 0x{b:X}){s[g.end():]}'
+    if s == src:
+        return []
+    k = src.index('\n', src.rfind('#include')) + 1
+    return [s[:k] + ORFLAG.replace('RET', r) + s[k:] for r in ('u32', 'u16')]
+
+
+def zero_order(src):
+    """`a = 0; for (b = 0; ...)` = `for (b = 0, a = 0; ...)`: which of the two gets the mov #0"""
+    out = []
+    for m in re.finditer(r'^( *)(\w+) = 0;\n(?=((?: *\w+ = \w+;\n)*)( *for \()(\w+) = 0;)', src, re.M):
+        a = src[m.end():]
+        head = f'{m[3]}{m[4]}{m[5]} = 0;'
+        b = a[len(head):]
+        out += [f'{src[:m.start()]}{m[3]}{m[4]}{m[5]} = 0, {m[2]} = 0;{b}', f'{src[:m.start()]}{m[3]}{m[4]}{m[2]} = {m[5]} = 0;{b}', f'{src[:m.start()]}{m[3]}{m[4]}{m[5]} = {m[2]} = 0;{b}']
+    for m in re.finditer(r'^( *)(\w+) = 0;\n\1(\w+) = 0;\n', src, re.M):
+        i, a, b = m[1], m[2], m[3]
+        out += [f'{src[:m.start()]}{i}{x}{src[m.end():]}' for x in (f'{b} = 0;\n{i}{a} = 0;\n', f'{a} = {b} = 0;\n', f'{b} = {a} = 0;\n')]
+    return out[:12]
+
+
+def two_dim(src):
+    """`(i * 0x14) + (s32) (X + j * 4)` = `X[i][j]`, a table of tables: mla"""
+    out = []
+    a = r'(?P<i>\w+) \* (?P<A>0x\w+|\d+)'
+    for m in re.finditer(rf"\*\((?P<t>[su](?:8|16|32)|M2C_UNK) \*\) ?\((?:\(s8 \*\) )?\({a}\) \+ \(s32\) \(?(?:M2C_UNK \*\) ?\()?\(s8 \*\) ?&(?P<x>\w+) \+ (?P<rest>[^\n]*)\)\)\)?;", src):
+        t = 's32' if m['t'] == 'M2C_UNK' else m['t']
+        r = re.search(r'(func_\w+\([^()]*\)|\w+)(?:, cv)? \*=? (\w+)', m['rest'])
+        if r and int(m['A'], 0) % int(r[2], 0) == 0 and int(r[2], 0) == SIZES[t]:
+            out.append(f"{src[:m.start()]}(({t} (*)[{int(m['A'], 0) // SIZES[t]}]) &{m['x']})[{m['i']}][{r[1]}];{src[m.end():]}")
+    return out
+
+
+FIVE = {'func_0202b024'}
+ABS = '''static inline s32 abs_s32(s32 x) {
+%s
+}
+'''
+ORFLAG = '''static inline RET or_flag(u32 v, s32 on, u32 bit) {
+    if (on) {
+        v |= bit;
+    }
+    return v;
+}
+'''
+
+
+def live_args(src):
+    """`f()` right after temp_r0 / temp_r1 were set: they are its arguments (atan2(dy, dx) keeps both in place)"""
+    out = []
+    for m in list(re.finditer(r'\b(func_\w+)\(\)(?! \{|;\s*(?:/\*|$)(?<=\bextern))', src)):
+        line = src.rfind('\n', 0, m.start()) + 1
+        if src[line:line + 4] != '    ':
+            continue
+        last = {}
+        for a in re.finditer(r'^ +((?:temp|var)_r([0-3])(?:_\d+)?) = ', src[:line], re.M):
+            last[int(a[2])] = a[1]
+        args = []
+        for r in range(4):
+            if r not in last:
+                break
+            args.append(last[r])
+            out.append(src[:m.end() - 1] + ', '.join(args) + src[m.end() - 1:])
+    return out[:12]
+
+
+def drop_arg(src):
+    """a parameter only handed over as the last argument of a call: m2c saw a register nobody set"""
+    out = []
+    h = HEAD.search(src)
+    if not h:
+        return []
+    for m in list(re.finditer(r'(, |(?<=\())(?:\(\w+\) )?(arg\d)\)', src)):
+        s = src[:m.start()] + ')' + src[m.end():]
+        if len(re.findall(rf'\b{m[2]}\b', s)) == 1:
+            s = re.sub(rf'(?:, )?\w+ \**{m[2]}(?=\) \{{)', '', s).replace(f'{h["name"]}() {{', f'{h["name"]}(void) {{')
+        out += [s, re.sub(r'^( *\w+ = 0;\n)((?: *\w+ = 0;\n)*)( *\w+ = func_\w+\(\);\n)', r'\3\1\2', s, count=1, flags=re.M)]
+    return out[:12]
+
+
+def last_const(src):
+    """the last argument of a call, a constant left in the register by the code before: gone"""
+    out = []
+    for m in list(re.finditer(r'\b(func_\w+)\(', src)):
+        e = balanced(src, m.end() - 1)
+        a = split_args(src[m.end():e - 1]) if e > 0 else []
+        if a and re.fullmatch(r'-?(?:0x)?\w+', a[-1]) and src[e:e + 2] != ' {' and len(a) != 5:
+            out.append(src[:m.end()] + ', '.join(a[:-1]) + src[e - 1:])
+    return out[:16]
+
+
+def rebase(src):
+    """`t = p + 8; ... field(p, 8)` where the code reads through t: field(t, 0)"""
+    s = src
+    for m in re.finditer(r'^ *(\w+) = (\w+) \+ (0x\w+|\d+);\n', src, re.M):
+        at = s.find(m[0])
+        if at < 0:
+            continue
+        k = int(m[3], 0)
+        z = at + len(m[0])
+        s = s[:z] + re.sub(rf'M2C_FIELD\({m[2]}, (\w+ \*+), (0x\w+|\d+)\)', lambda g: f'M2C_FIELD({m[1]}, {g[1]}, {int(g[2], 0) - k})' if k <= int(g[2], 0) < k + 0x10 else g[0], s[z:])
+    return [s] if s != src else []
+
+
+def case_shift(src):
+    """`t = x + 2; switch (t) { case 2: }` = `switch (x) { case 0: }`: the cases start below zero (adds; addpl pc), and the
+    range test before it belongs to the switch"""
+    out = []
+    for m in re.finditer(r'^( *)(\w+) = (\w+) ([-+]) (0x\w+|\d+);\n\1switch \(\2\) \{[^\n]*\n', src, re.M):
+        e = re.compile(rf'^{m[1]}\}}\n', re.M).search(src, m.end())
+        if not e:
+            continue
+        k = int(m[5], 0) * (1 if m[4] == '+' else -1)
+        body = re.sub(rf'^({m[1]}case )(-?\w+):', lambda g: f'{g[1]}{int(g[2], 0) - k}:', src[m.end():e.start()], flags=re.M)
+        new = f'{m[1]}switch ({m[3]}) {{\n{body}{e[0]}'
+        out.append(src[:m.start()] + new + src[e.end():])
+        # if (x <= 9) { switch } else if (x == 0x63) { A }: one switch
+        w = re.compile(rf'^( *)if \({m[3]} <= \w+\) \{{\n$', re.M).search(src[:m.start()][src[:m.start()].rfind('\n', 0, m.start() - 1) + 1:])
+        f = re.compile(rf'( *)\}} else if \({m[3]} == (\w+)\) \{{\n').match(src, e.end())
+        if w and f:
+            z = re.compile(rf'^{f[1]}\}}\n', re.M).search(src, f.end())
+            if z:
+                start = src.rfind('\n', 0, m.start() - 1) + 1
+                out.append(f'{src[:start]}{m[1]}switch ({m[3]}) {{\n{body}{m[1]}case {f[2]}:\n{src[f.end():z.start()]}{m[1]}    break;\n{m[1]}}}\n{src[z.end():]}')
+        elif w and (f := re.compile(rf'( *)\}} else \{{\n *if \({m[3]} != (\w+)\) \{{\n *return;\n *\}}\n').match(src, e.end())):
+            z = re.compile(rf'^{f[1]}\}}\n', re.M).search(src, f.end())
+            if z:
+                start = src.rfind('\n', 0, m.start() - 1) + 1
+                out.append(f'{src[:start]}{m[1]}switch ({m[3]}) {{\n{body}{m[1]}case {f[2]}:\n{src[f.end():z.start()]}{m[1]}    break;\n{m[1]}}}\n{src[z.end():]}')
+        elif w:
+            z = re.compile(rf'^{w[1]}\}}\n', re.M).match(src, e.end())
+            if z:
+                start = src.rfind('\n', 0, m.start() - 1) + 1
+                out.append(f'{src[:start]}{new}{src[z.end():]}')
+    return out
+
+
+def table_type(src, asm):
+    """a table read without a type (M2C_UNK, s32): each width the code uses, all its uses together"""
+    out = []
+    kinds = [t for o, t in (('ldrsh', 's16'), ('ldrh', 'u16'), ('ldrsb', 's8'), ('ldrb', 'u8')) if re.search(rf'\b{o}(?:eq|ne|lt|gt|le|ge)? ', asm)]
+    for x in list(dict.fromkeys(re.findall(r'\*\((?:M2C_UNK|s32) \*\) ?\(?\(M2C_UNK \*\)\(\(s8 \*\) ?&?(\w+)|\*\(\((?:M2C_UNK|s32) \*\) ?\(\(s8 \*\) ?&?(\w+)', src)))[:8]:
+        n = x[0] or x[1]
+        for t in kinds:
+            out.append(re.sub(rf'\*\(\((?:M2C_UNK|s32) \*\) ?\(\(s8 \*\) ?(&?{n}\b)', rf'*(({t} *)((s8 *)\1', src))
+    for n in list(dict.fromkeys(re.findall(r'\(\((?:M2C_UNK|s32) \*\) ?&?(\w+)\)\[', src)))[:8]:
+        for t in kinds:
+            out.append(re.sub(rf'\(\((?:M2C_UNK|s32) \*\) ?(&?{n})\)\[', rf'(({t} *) \1)[', src))
+    return out
+
+
+def step_wide(src):
+    """an s16 that steps in a loop: an s32 cast where it is handed over"""
+    out = []
+    for m in re.finditer(r'^    ([su]16) ((?:var|temp)_\w+);\n', src, re.M):
+        if not re.search(rf'^ *{m[2]} [-+]= ', src, re.M):
+            continue
+        s = src.replace(m[0], f'    s32 {m[2]};\n', 1)
+        out += [s, re.sub(rf'(?<=, ){m[2]}(?=[,)])|(?<=\(){m[2]}(?=, )', f'({m[1]}) {m[2]}', s)]
+    return out
+
+
+def inline_next(src):
+    """`v = E;` read once on the next line and never again: E in its place"""
+    out, s = [], src
+    for m in list(re.finditer(r'^( *)(\w+) = ([^;\n]+);\n(\1[^\n]*\n)', src, re.M)):
+        v = m[2]
+        if len(re.findall(rf'\b{v}\b', m[4])) != 1 or re.match(rf' *{v} ', m[4]):
+            continue
+        z = src[m.end():]
+        n = re.search(rf'\b{v}\b', z)
+        if n and not re.match(rf'{v} = ', z[n.start():]) and not re.match(rf'{m[1]}\}}', z):
+            continue
+        new = re.sub(rf'\b{v}\b', lambda _: f'({m[3]})', m[4])
+        out.append(src[:m.start()] + new + src[m.end():])
+        s = s.replace(m[0], new, 1)
+    return [s] * (len(out) > 1) + out[:14]
+
+
+def extern_type(src, asm):
+    """`extern s32 X[]` read by ldrsh: another width, the index scaled the other way"""
+    out = []
+    kinds = [t for o, t in (('ldrsh', 's16'), ('ldrh', 'u16'), ('ldrsb', 's8'), ('ldrb', 'u8'), ('ldr', 's32')) if re.search(rf'\b{o}(?:eq|ne|lt|gt|le|ge)? \w+, \[', asm)]
+    for m in list(re.finditer(r'^extern ([su](?:8|16|32)|M2C_UNK) (\w+)(\[\])?;$', src, re.M))[:12]:
+        old, v = m[1].replace('M2C_UNK', 's32'), m[2]
+        if re.search(rf'&{v}\b', src[m.end():]):
+            continue
+        for t in kinds:
+            if t == old:
+                continue
+            a, b = SIZES[old], SIZES[t]
+
+            def fix(g):
+                q = re.fullmatch(r'(.+) \* (0x\w+|\d+)', g[1])
+                if a >= b:
+                    return f'{v}[{q[1]} * {int(q[2], 0) * a // b}]' if q else f'{v}[({g[1]}) * {a // b}]' if a != b else g[0]
+                return f'{v}[{q[1]} * {int(q[2], 0) * a // b}]' if q and int(q[2], 0) * a % b == 0 else g[0]
+            s = src[:m.start()] + f'extern {t} {v}{m[3] or ""};' + (re.sub(rf'\b{v}\[((?:[^\[\]]|\[[^\[\]]*\])+)\]', fix, src[m.end():]) if m[3] else src[m.end():])
+            out.append(s.replace(' * 1]', ']'))
+    return out[:40]
+
+
+def amp_bytes(src):
+    """`&X + offset` with the offset in bytes"""
+    out, s = [], src
+    for m in list(re.finditer(r'(?<!\(s8 \*\) )(?<!\(s8 \*\))&(data_\w+) \+ (?=\w+\))', src))[:6]:
+        out.append(f'{src[:m.start()]}(s8 *) {m[0]}{src[m.end():]}')
+    return out
+
+
+def ptr_step(src):
+    """`X - 4` on a pointer m2c typed s32 *: bytes. Also `p + (i * 0x10)` and `*(&X + t)`"""
+    s = src
+    ptrs = set(re.findall(r'^(?:extern|   ) *(?:[su]\d+|void|M2C_UNK) \*+(\w+);', src, re.M))
+    for v in ptrs:
+        ty = re.search(rf'^(?:extern|   ) *((?:[su]\d+|void|M2C_UNK) \*+){v};', src, re.M)[1]
+        if ty in ('s8 *', 'u8 *', 'void *'):
+            continue
+        s = re.sub(rf'(?<=[ (])(?<!\(s8 \*\) ){v} ([-+]) (?=0x\w+|\d+|\(\w+ \* (?:0x\w+|\d+)\)|\w*_r\w+\))', rf'(s8 *) {v} \1 ', s)
+        s = re.sub(rf'^( *\w+ = )(\(s8 \*\) {v} [-+] [^;]+);', rf'\1({ty}) (\2);', s, flags=re.M)
+    t = re.sub(r'\*\(&(\w+) \+ (\w+)\)', r'*(s32 *) ((s8 *) &\1 + \2)', s)
+    return [x for x in dict.fromkeys((t, s)) if x != src]
+
+
+def pre_step(src):
+    """`X = X - 4; *t = v` = `*--X = v`: a free list that is pushed"""
+    s = re.sub(r'^( *)(\w+) = (data_\w+) - [14];\n *\3 = \2;\n *\*\2 = ', r'\1*--\3 = ', src, flags=re.M)
+    s = re.sub(r'^( *)(data_\w+) = \(\2 - [14]\);\n *\*\w+ = ', r'\1*--\2 = ', s, flags=re.M)
+    return [s] if s != src else []
+
+
+def io_volatile(src):
+    """the hardware registers are volatile: a read after a store is not moved before it"""
+    s = re.sub(r'\*\((v?)([su](?:8|16|32)) \*\) ?(?=0x0?4[0-9A-Fa-f]{6}\b)', r'*(volatile \2 *) ', src)
+    return [s] if s != src else []
+
+
+def field_width(src, asm):
+    """one field read with the wrong sign or width"""
+    out = []
+    kinds = [t for o, t in (('ldrsh', 's16'), ('ldrh', 'u16'), ('ldrsb', 's8'), ('ldrb', 'u8'), ('ldr', 's32')) if re.search(rf'\b{o}(?:eq|ne|lt|gt|le|ge)? \w+, \[', asm)]
+    for m in list(re.finditer(r'(?:\((s16|u16|s32|u8|s8)\) )?M2C_FIELD\((?:[^()]|\([^()]*\))+?, (s16|u16|u8|s8) \*, (\w+)\)(?! = )', src))[:24]:
+        for t in kinds:
+            if t != m[2] and (t != 's32' or m[1]):
+                new = m[0].replace(f', {m[2]} *, {m[3]})', f', {t} *, {m[3]})')
+                out.append(src[:m.start()] + new + src[m.end():])
+    return out[:40]
+
+
+def swap_cmp(src):
+    """`a == b` = `b == a`: the operands of cmp"""
+    out = []
+    for m in re.finditer(rf'(?<=\()({ATOM}|\*{PAREN}(?: ?{PAREN})?) (==|!=|<=?|>=?) ({ATOM})(?=\))', src):
+        if not re.match(r'\d|0x|NULL', m[3]):
+            op = m[2].translate(str.maketrans('<>', '><'))
+            out.append(f'{src[:m.start()]}{m[3]} {op} {m[1]}{src[m.end():]}')
+    return out[:12]
+
+
+def deref_width(src, asm):
+    """an access without a type (`*(a + b) = x`) or through a pointer of the wrong one: each width the code uses"""
+    ops = {'str': 's32', 'ldr': 's32', 'strb': 'u8', 'ldrb': 'u8', 'ldrsb': 's8', 'strh': 's16', 'ldrh': 'u16', 'ldrsh': 's16'}
+    types = list(dict.fromkeys(ops[re.sub(r'(?:eq|ne|lt|gt|le|ge|hi|ls|lo|hs|mi|pl)$', '', o)] for o in re.findall(r'^\s+((?:ldr|str)(?:s?[bh])?(?:eq|ne|lt|gt|le|ge|hi|ls|lo|hs|mi|pl)?) \w+, \[', asm, re.M)
+                               if re.sub(r'(?:eq|ne|lt|gt|le|ge|hi|ls|lo|hs|mi|pl)$', '', o) in ops))
+    out = []
+    names = set(re.findall(rf'(?:^ *|[=(!] ?)\*((?:temp|var)_\w+)\b', src, re.M))
+    for v in sorted(names)[:6]:
+        for ty in types:
+            out.append(re.sub(rf'(?<![\w)] )(?<![\w)])\*{v}\b(?!;)', f'*({ty} *) {v}', src))
+    for m in list(re.finditer(rf'(?<![\w)] )(?<![\w)])\*(?=\((?!(?:[su]\d+|void|M2C_UNK|s8 \*|struct|Words\d+) \*))', src))[:6]:
+        for ty in types:
+            out.append(src[:m.start()] + f'*({ty} *) ' + src[m.end():])
+    return out
+
+
+def combos(src, asm, cap=90):
+    """the corrections together: every subset of those that change the draft (normsweep.py)"""
+    steps = (lambda s: io_volatile(s), lambda s: ptr_step(s)[:1], lambda s: signed_div(s), lambda s: copy_tail(s), lambda s: arity(s)[:1], lambda s: rebase(s), lambda s: abs_inline(s)[:1], lambda s: case_shift(s)[-1:], lambda s: or_twice(s, asm)[:1], lambda s: const_args(s, asm)[:1], lambda s: phantom(s, asm), lambda s: rand_inline(s), lambda s: arith(s)[-1:], lambda s: table(s), lambda s: deref_type(s)[:1], lambda s: words_copy(s), lambda s: ptr_scale(s),
+             lambda s: wide_temps(s)[:1], lambda s: stack_half(s)[:1], lambda s: goto_do(s), lambda s: compound(s)[-1:], lambda s: typed_index(s), lambda s: struct_table(s), lambda s: index_inline(s)[:1], lambda s: array_decl(s)[:1])
+    out = [src]
+    for f in steps:
+        new = []
+        for s in out:
+            try:
+                new += [x for x in f(s) if x != s]
+            except Exception as e:  # noqa: BLE001
+                print('combos', repr(e)[:100], flush=True)
+        out = list(dict.fromkeys(new + out))
+        if len(out) > cap:  # the most corrected first
+            out = out[:cap * 2 // 3] + out[-cap // 3:]
+    try:
+        out = [y for x in out[:6] for y in zero_first(x, asm)] + out
+    except Exception as e:  # noqa: BLE001
+        print('combos', repr(e)[:100], flush=True)
+    return list(dict.fromkeys(out))
+
+
 def variants(src, asm):
     out = []
     for f in (lambda: member(src), lambda: result(src, asm), lambda: [y for x in member(src) for y in result(x, asm)], lambda: chained(src),
               lambda: flag(src), lambda: both(src), lambda: fewer(src), lambda: returned(src), lambda: ptr_bytes(src), lambda: index(src), lambda: walk(src), lambda: floats(src), lambda: narrow(src, asm), lambda: narrow_proto(src, asm), lambda: element(src), lambda: stack_this(src, asm), lambda: switches(src), lambda: lost_case(src, asm), lambda: float_temp(src), lambda: float_loops(src), lambda: float_split(src), lambda: field_temp(src), lambda: for_loops(src), lambda: guards(src), lambda: two_tests(src), lambda: inline_temp(src), lambda: order(src), lambda: signs(src),
-              lambda: table_width(src), lambda: split_sum(src)):
+              lambda: table_width(src), lambda: split_sum(src), lambda: typed_index(src), lambda: ptr_scale(src),
+              lambda: list_walk(src), lambda: no_args(src), lambda: compound(src), lambda: arith(src), lambda: [y for x in arith(src) for y in typed_index(x)], lambda: table(src), lambda: words_copy(src),
+              lambda: const_args(src, asm), lambda: phantom(src, asm), lambda: wide_temps(src), lambda: deref_type(src), lambda: stack_half(src), lambda: goto_do(src), lambda: zero_first(src, asm), lambda: swap_cmp(src), lambda: signed_div(src), lambda: copy_tail(src), lambda: arity(src), lambda: abs_inline(src), lambda: or_twice(src, asm), lambda: zero_order(src), lambda: two_dim(src), lambda: ptr_step(src), lambda: pre_step(src), lambda: io_volatile(src), lambda: [y for x in io_volatile(src) for y in or_twice(x, asm)], lambda: field_width(src, asm), lambda: extern_type(src, asm), lambda: amp_bytes(src), lambda: [z for y in rebase(src) for z in abs_inline(y)], lambda: live_args(src), lambda: drop_arg(src), lambda: last_const(src), lambda: rebase(src), lambda: case_shift(src), lambda: table_type(src, asm), lambda: step_wide(src), lambda: inline_next(src), lambda: struct_table(src), lambda: [y for x in struct_table(src) for y in index_inline(x)[:1]], lambda: index_inline(src), lambda: rand_inline(src), lambda: array_decl(src), lambda: [y for x in typed_index(src) for y in array_decl(x)[:1]], lambda: deref_width(src, asm), lambda: unsigned_shift(src), lambda: swap_lines(src)):
         try:
             out += f()
         except Exception as e:  # noqa: BLE001 - a rule that trips on an odd draft gives nothing

@@ -651,6 +651,19 @@ to hide it: replace it.
 - **call-variants** `prototypes/armsweep.py rules`: `f(x) op y` split through a local, `(u8)/(u16)` casts removed, pointer/global widths
   taken from the asm, `if (c) return A; return B;` written as a ternary or inverted
 
+### A game with a dozen guessed profiles (Cooking Mama, 2026-12-24: 33.43 % -> 59.61 % code, no AI)
+
+- **recompile-the-matched** a game matched for months with many profiles: compile again every function ALREADY matched with each version, by
+  address. The right compiler re-makes nearly all of them (1.2/sp4: 956 of 1,004 of the game code, the default 2.0/sp1p5: 385) and the
+  library shows as an address range (1.2/sp2p3). Then `prototypes/profclean.py 1.2/sp4 --lib 1.2/sp2p3 --apply`: compilers.txt 950 -> 588 lines.
+  `-O2,p` or `-O4,s` that win on some drafts only are not a profile: they undo the shape of the draft (`*(s16 *) ((s8 *) X + i * 2)`)
+- **near-diff reading** `prototypes/nd.py NEAR.json - func...`: count the differing opcodes of all near drafts, read the largest classes, write
+  one rule of `shapes.py` per class, sweep again (5 rounds of 2 minutes: 50 functions)
+- **normsweep** `prototypes/normsweep.py --prof P --start build/hunt/abi_near.json`: the corrections TOGETHER; a rule alone often looks worse
+- rules that paid: signed division (`(x >> 0x1F) + x / 9`), struct copy cut by m2c (`ldm/stm` tail), typed arrays instead of byte offsets, arguments still
+  in r0/r1 at `f()` (`atan2(dy, dx)`), linear congruential generator as an inline function, `switch` with cases below zero (`adds; addpl pc`),
+  `X[(u32) (i + 6)]` written twice instead of a temporary, `X[i][j]` for `mla`, extern table of the wrong width
+
 ## Known dead ends (do not retry without a new idea)
 - **bitfield-u32** `prototypes/bitfield.py` (m2c `(u32) (E << A) >> B` -> read through a bitfield struct at E's
   address): HoM 2026-12-04, 15 near misses with such pairs -> the compiled code is identical every time (0 changed).
