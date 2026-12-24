@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import abisweep  # noqa: E402
+import shapes  # noqa: E402
 
 
 def words(code):
@@ -216,10 +217,11 @@ def variants(src, asm):
                 out.append(re.sub(rf'^((?:extern )?\w+ \**{c[1]})\([^)]*\);', r'\1();', s, count=1, flags=re.M))
     if RET.search(src):
         out += struct_return(src)
+    out += shapes.variants(src, asm)
     return [x for x in dict.fromkeys(out) if x != src]
 
 
-def rules(prof, jobs):
+def rules(prof, jobs, rounds=6):
     am, vs = abisweep.am, abisweep.vs
     import workbench as wb
     out = vs.OUT / 'found_rules.json'
@@ -236,11 +238,16 @@ def rules(prof, jobs):
         targets[n] = am.pc.target_bytes(x[2], x[1])
     wb.select_module('main')
     todo, start = set(rows), {n: x[0] for n, x in rows.items()}
+    for x in rows.values():  # C++ drafts without a class: back to C (only kept when they still compile, see below)
+        if x[4] and (c := shapes.plain_c(x[3])):
+            x.append(c[0])
     with Pool(jobs) as p:
-        for rnd in range(4):
+        for rnd in range(rounds):
             parts = []
             for cpp in (False, True):
                 items = [(n, rows[n][1], rows[n][2], s) for n in sorted(todo) if rows[n][4] == cpp for s in variants(rows[n][3], asm.get(n, ''))]
+                if not cpp and not rnd:
+                    items += [(n, x[1], x[2], s) for n, x in sorted(rows.items()) if len(x) > 6 for s in [x[6], *variants(x[6], asm.get(n, ''))]]
                 if cpp and not rnd:  # C drafts of the same call: C++ first
                     for n in sorted(todo):
                         if not rows[n][4] and re.search(r'M2C_UNK \(\*\*\)\([^)]*\), \w+\)\(&?sp', rows[n][3]):
@@ -255,7 +262,7 @@ def rules(prof, jobs):
             todo = set()
             for part, res in zip(parts, p.imap(abisweep.judge_part, [q[:4] for q in parts])):
                 for it, (bad, _) in zip(part[0], res):
-                    if bad is not None and bad < rows[it[0]][0]:
+                    if bad is not None and (bad < rows[it[0]][0] or len(rows[it[0]]) > 6 and it[3] == rows[it[0]][6] and bad == rows[it[0]][0]):
                         rows[it[0]][0], rows[it[0]][3], rows[it[0]][4] = bad, it[3], part[4]
                         todo.add(it[0])
             todo = {n for n in todo if rows[n][0]}

@@ -30,6 +30,9 @@ from multiprocessing import Pool
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blockcopy  # noqa: E402
+import floatabi  # noqa: E402
+import stackobj  # noqa: E402
 import versionsweep as vs  # noqa: E402
 from cppvcall import balanced, split_args  # noqa: E402
 am, pc = vs.am, vs.pc
@@ -342,7 +345,9 @@ def init(data):
 def proto(name, ret=None, more=False):
     arity, returns, _, maybe, stack = ABI
     r = returns[name] if ret is None else ret
-    return f'{"M2C_UNK" if r else "void"} {name}({", ".join(["M2C_UNK"] * (stack.get(name) or (maybe.get(name, arity[name]) if more else arity[name]))) or "void"});'
+    n = stack.get(name) or (maybe.get(name, arity[name]) if more else arity[name])
+    types = floatabi.params(name, n)  # soft floats: floatabi.py says which arguments and results are f32 / f64
+    return f'{floatabi.result(name) or ("M2C_UNK" if r else "void")} {name}({", ".join(types) or "void"});'
 
 
 def this_fix(src):
@@ -375,7 +380,8 @@ def this_fix(src):
 def widths(asm):
     """C types of the [rX, rY] accesses, in order of appearance."""
     t = {'ldr': 's32', 'ldrb': 'u8', 'ldrsb': 's8', 'ldrh': 'u16', 'ldrsh': 's16', 'str': 's32', 'strb': 's8', 'strh': 's16'}
-    return list(dict.fromkeys(t[m[1]] for m in re.finditer(r'^\s+(ldrs?[bh]?|str[bh]?) \w+, \[\w+, r\d+\]', asm, re.M) if m[1] in t))
+    w = list(dict.fromkeys(t[m[1]] for m in re.finditer(r'^\s+(ldrs?[bh]?|str[bh]?) \w+, \[\w+, r\d+\]', asm, re.M) if m[1] in t))
+    return ['f32', *w] if 's32' in w and re.search(r'bl _f(?:add|sub|mul|div|ls|gr|leq|geq)', asm) else w
 
 
 def slot0(src, temp=False):
@@ -538,13 +544,22 @@ def repair(src, temp=False):
     return re.sub(r'(?<![\w)] )\*(data_\w+)\(', r'(*(s32 (**)()) &\1)(', src)
 
 
+def each_deref(src, asm):
+    """typed_deref with the type of each place: the accesses of the code come in the same order, when there are as many."""
+    t = {'ldr': 's32', 'ldrb': 'u8', 'ldrsb': 's8', 'ldrh': 'u16', 'ldrsh': 's16', 'str': 's32', 'strb': 's8', 'strh': 's16'}
+    acc = [t[m[1]] for m in re.finditer(r'^\s+(ldrs?[bh]?|str[bh]?)(?:eq|ne|hs|lo|mi|pl|hi|ls|ge|lt|gt|le)? \w+, \[\w+, r\d+(?:, lsl #\w+)?\]', asm, re.M) if m[1] in t]
+    n = typed_deref(src, 's32').count('*(s32 *) ((s8 *) ') - src.count('*(s32 *) ((s8 *) ')
+    return typed_deref(src, acc) if n == len(acc) and len(set(acc)) > 1 else None
+
+
 def typed_deref(src, t):
     """`*(a + b)` -> `*(t *) ((s8 *) a + b)`: m2c leaves out the type it does not know."""
-    i = 0
+    i, many = 0, iter(t) if isinstance(t, list) else None
     while (m := re.compile(r'(?<![\w)])\*\((?=[^)]* [+-] )').search(src, i)):
         i = m.end()
         if re.match(r'[us](?:8|16|32) \*|void \*|M2C_UNK \*', src[m.end():]) or balanced(src, m.end() - 1) < 0:
             continue
+        t = next(many, 's32') if many else t
         src = f'{src[:m.start()]}*({t} *) ((s8 *) {src[m.end():]}'
     return src
 
@@ -553,19 +568,44 @@ def m2c(name, asm, ctx):
     # m2c knows the jump table only when the index stays in its register: `adds r0, r1, r1; add r0, r0, pc`
     asm = re.sub(r'^(\s+)adds (r\d), (r\d), \3(?=\n\s+add \2, \2, pc$)', lambda m: m[0] if m[2] == m[3] else
                  f'{m[1]}adds {m[2]}, {m[3]}, #0x0{m[1] if m[1][0] == chr(10) else chr(10) + m[1]}adds {m[2]}, {m[2]}, {m[2]}', asm, flags=re.M)
+    asm = blockcopy.before(asm)
+    skip = blockcopy.by_value_callees(asm)
+    ctx = [x for x in ctx if re.search(r'(\w+)\(', x)[1] not in skip] + blockcopy.protos(asm)
     with tempfile.TemporaryDirectory() as t:
         p, c = Path(t) / 'f.s', Path(t) / 'c.c'
         p.write_text(asm + '\n')
         c.write_text(ABI[2] + '\n'.join(ctx) + '\n')
-        r = am.m2c_run([sys.executable, str(am.M2C), '-t', 'arm-mwcc-c', '--valid-syntax', '--no-cache', '--context', str(c), str(p)])
+        for _ in range(8):
+            r = am.m2c_run([sys.executable, str(am.M2C), '-t', 'arm-mwcc-c', '--valid-syntax', '--no-cache', '--context', str(c), str(p)])
+            if r.returncode or 'M2C_ERROR' not in r.stdout:
+                break
+            # an argument that this call does not set (variable arguments, a register read by chance): m2c counts the
+            # arguments of these callees itself
+            bad = set()
+            for l in r.stdout.split('\n'):
+                if 'M2C_ERROR' in l:
+                    for q in re.finditer(r'\b(func_\w+|_\w+)\(', l):
+                        e = balanced(l, q.end() - 1)
+                        if 'M2C_ERROR' in l[q.end():e if e > 0 else len(l)]:
+                            bad.add(q[1])
+            less = [x for x in ctx if re.search(r'(\w+)\(', x)[1] not in bad]
+            if len(less) == len(ctx):
+                break
+            ctx = less
+            c.write_text(ABI[2] + '\n'.join(ctx) + '\n')
     if r.returncode or 'M2C_ERROR' in r.stdout:
         return None
-    src = '#include "m2c.h"\n\n' + am.fix_byte_offsets(am.restore_leading_args(r.stdout, name))
+    # m2c numbers the arguments in hexadecimal (`arg10` is the 17th)
+    text = re.sub(r'\barg([0-9A-F]+)\b', lambda q: f'arg{int(q[1], 16)}', r.stdout)
+    if (h := re.search(rf'^(\w[^\n]*\b{name}\()([^)\n]*)(\) \{{)$', text, re.M)) and (ps := {int(q[1]): x.strip() for x in h[2].split(',') if (q := re.search(r'\barg(\d+)$', x))}) and 15 < max(ps) < 48:
+        text = text[:h.start(2)] + ', '.join(ps.get(i, f's32 arg{i}') for i in range(max(ps) + 1)) + text[h.end(2):]
+    src = '#include "m2c.h"\n\n' + am.fix_byte_offsets(am.restore_leading_args(text, name))
     declared = set(re.findall(r'^\w[\w ]*?[ *]+(\w+)\([^;{\n]*\);', src, re.M))
     used = [x for x in ctx if (n := re.search(r'(\w+)\(', x)[1]) != name and n not in declared and re.search(rf'\b{n}\b', src)]
     # old-style declarations: m2c may still give a pointer where the context says M2C_UNK
-    head = ''.join(f'{"s32" if x.startswith("M2C") else "void"} {re.search(r"(\w+)\(", x)[1]}();\n' for x in used)
-    return am.compile_fixes(src.replace('\n\n', '\n\n' + head, 1))
+    used = [x for x in used if '__copy' not in x]
+    head = ''.join(f'{"s32" if x.startswith("M2C") else x.split()[0]} {re.search(r"(\w+)\(", x)[1]}();\n' for x in used)
+    return blockcopy.after(floatabi.fix(am.compile_fixes(src.replace('\n\n', '\n\n' + head, 1))))
 
 
 def variants(job):
@@ -585,8 +625,16 @@ def variants(job):
                     out.append(uncast(s))
     except Exception as e:  # noqa: BLE001 - one odd function must not end the run
         print('draft', name, repr(e)[:200], flush=True)
+    if (frame := stackobj.frame_of(asm)):  # objects of the right size on the stack
+        for s in list(out):
+            try:
+                if '_f' in asm:
+                    out.insert(0, floatabi.fix(stackobj.fix(s, frame, word='f32')))
+                out.insert(0, floatabi.fix(stackobj.fix(s, frame)))
+            except Exception:  # noqa: BLE001 - an odd draft
+                pass
     if base:
-        out.append(base)
+        out.append(floatabi.fix(base))
     for s in list(out):
         try:
             out += wide(s)
@@ -599,6 +647,8 @@ def variants(job):
         for s in dict.fromkeys((s1, s2, flat(s1))):
             for k in (s, this_fix(s)):
                 ts = widths(asm) if re.search(r'(?<![\w)])\*\(', k) else []
+                if ts and (u := each_deref(k, asm)):
+                    res.append(u)
                 res += [k] + [f(k, t) for t in ts[:3] for f in (typed_deref, sums)]
     return [(name, f[1], f[2], s) for s in dict.fromkeys(res)]
 
@@ -1038,6 +1088,8 @@ def vector(t, only=None):
 def negated(cond):
     c = re.fullmatch(r'((?:[^()&|<>=!]|\([^()]*\)|\((?:[^()]|\([^()]*\))*\))+) (==|!=|<=|>=|<|>) ((?:[^()&|<>=!]|\([^()]*\)|\((?:[^()]|\([^()]*\))*\))+)', cond)
     inv = {'==': '!=', '!=': '==', '<=': '>', '>=': '<', '<': '>=', '>': '<='}
+    if c and re.search(r'\bf(?:32|64)\b|\d\.\d+f\b', cond):  # _fls and _fgeq are two functions
+        c = None
     return f'{c[1]} {inv[c[2]]} {c[3]}' if c else f'!({cond})'
 
 
@@ -1440,6 +1492,7 @@ def main():
     ap.add_argument('--fresh', action='store_true', help='infer the signatures again')
     ap.add_argument('--near', action='store_true', help='only step 4, from abi_near[_ov].json')
     ap.add_argument('--broken', action='store_true', help='only the functions without a draft that compiles')
+    ap.add_argument('--all-asm', type=Path, help='folder with the disassembly of ALL the code, for the signatures')
     ap.add_argument('-j', type=int, default=8)
     a = ap.parse_args()
     vs.THUMB = not a.arm
@@ -1457,7 +1510,13 @@ def main():
     for p in sorted(am.ASM_DIR.glob('*.s')):
         for m in re.finditer(r'^(\S+): .*?^\s+(?:arm|thumb)_func_end \1$', p.read_text(encoding='utf-8'), re.S | re.M):
             asm.setdefault(m[1], m[0])
-    arity, returns, maybe, stack = abi(asm, a.j, a.fresh)
+    every = dict(asm)
+    if a.all_asm:  # the matched functions too: their callers need their signatures
+        for p in sorted(a.all_asm.rglob('*.s')):
+            for m in re.finditer(r'^(\S+): .*?^\s+(?:arm|thumb)_func_end \1$', p.read_text(encoding='utf-8'), re.S | re.M):
+                every.setdefault(m[1], m[0])
+    arity, returns, maybe, stack = abi(every, a.j, a.fresh)
+    del every
     print(f'{len(arity)} signatures, {time.time() - t0:.0f}s; arguments {sorted(collections.Counter(arity.values()).items())}, '
           f'{sum(returns.values())} return a value', flush=True)
     pre = subprocess.run(['gcc', '-E', '-P', '-I', str(am.ROOT / 'include'), '-x', 'c', str(am.ROOT / 'include' / 'm2c.h')],
