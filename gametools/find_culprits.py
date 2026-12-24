@@ -246,6 +246,22 @@ def globalize_labels(build_output: str) -> int:
     return n
 
 
+def globalize_called_labels() -> bool:
+    """A `bl` into the middle of a function (second entry points of the hand-written runtime: _ll_udiv, _s32_div_f...)
+    targets a local `.L_` label. While caller and callee are in one gap object it links; once a C file splits them, dsd
+    says nothing and mwld sends the call to address 0 through a veneer (`ldr pc, [pc, #-4]`, +8 bytes each): the code
+    shifts and innocent neighbours are blamed (Hotel Dusk, 2026-12-24: 3 labels, 1269 good files sent to bisection)."""
+    called = set()
+    for p in project.ARM9.rglob("relocs.txt"):
+        called |= set(re.findall(r"^from:\S+ kind:arm_call to:0x([0-9a-f]+) module:main", p.read_text(encoding="utf-8"), re.M))
+    t = project.SYMBOLS.read_text(encoding="utf-8")
+    new = re.sub(r"^\.L_([0-9a-f]+) (?=kind:label\(arm\) addr:0x([0-9a-f]+))",
+                     lambda m: f"lbl_{m[2]} " if m[2] in called else m[0], t, flags=re.M)
+    if new != t:
+        project.SYMBOLS.write_text(new, encoding="utf-8", newline="\n")
+    return new != t
+
+
 LAST_RC = [0]
 
 
@@ -254,6 +270,7 @@ def build(fast: bool = False) -> str:
     fast: link + module checks + the rebuilt modules find() reads, no ROM (24-275 s saved; see modules_ok)."""
     targets = ["-k", "0", (OUT / "rom_config.yaml").relative_to(ROOT).as_posix(), "check_modules",
                "check_symbols"] if fast else []
+    globalize_called_labels()
     for _ in range(5):
         run([sys.executable, project.build_tool("configure.py"), project.VERSION])
         r = run(["ninja", *targets])

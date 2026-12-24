@@ -736,6 +736,16 @@ def _note(file: str, rels) -> None:
         f.writelines(Path(r).stem + "\n" for r in rels)
 
 
+def renamed_sources(found, runtime: dict[str, str]) -> list:
+    """The sources found before the runtime names were given still define / call func_020d811c when symbols.txt now says
+    _dsub: the symbol is gone, every call goes to address 0 through a veneer and the code shifts (Hotel Dusk, 2026-12-24:
+    6 files made 1267 go through the bisection)."""
+    if not runtime:
+        return found
+    old = re.compile(r"(?<![\w./])(?:" + "|".join(map(re.escape, sorted(runtime, key=len, reverse=True))) + r")\b")
+    return [(*f[:3], old.sub(lambda m: runtime[m[0]], f[3])) for f in found]
+
+
 def rom_build() -> tuple[bool, str]:
     """configure + ninja: is the ROM byte-identical? Seconds once the objects are built, against minutes for
     `match.py verify` (which also runs objdiff on every file): used for every step but the last."""
@@ -971,6 +981,7 @@ def main():
                   flush=True)
         if not found:
             return
+        found = renamed_sources(found, runtime)
         # file renames moved paths in delinks.txt / compilers.txt: verify() restores these, so back them up again
         delinks_backup = project.DELINKS.read_bytes()
         compilers_backup = project.COMPILERS_TXT.read_bytes() if project.COMPILERS_TXT.exists() else b""
