@@ -242,8 +242,15 @@ def format_changed() -> None:
         print("WARN: pre-commit is not installed (pip install pre-commit): sources not formatted, the CI may fail")
         return
     before = {f: (ROOT / f).read_bytes() for f in files}
-    for k in range(0, len(files), 100):  # chunks: a command line of a thousand paths is too long for Windows
-        run(exe + ["run", "--files", *files[k:k + 100]])
+    # chunks: Windows limits a command line to 32767 characters; as many files as fit, since each run costs ~10 s
+    chunk, length = [], 0
+    for f in files:
+        if chunk and length + len(f) + 3 > 28000:
+            run(exe + ["run", "--files", *chunk])
+            chunk, length = [], 0
+        chunk.append(f)
+        length += len(f) + 3
+    run(exe + ["run", "--files", *chunk])
     fixed = [f for f in files if (ROOT / f).is_file() and (ROOT / f).read_bytes() != before[f]]
     if fixed:
         print(f"INFO: pre-commit formatted {len(fixed)} file(s): " + ", ".join(fixed[:5]) + (" ..." if len(fixed) > 5 else ""))
