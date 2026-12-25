@@ -584,6 +584,18 @@ def case_clash(name: str) -> str | None:
     return None
 
 
+def put_back(path: Path, data: bytes) -> None:
+    """write_bytes, tried again for 10 s: Windows refuses the write (EINVAL / EACCES) while another program reads the file."""
+    for i in range(40):
+        try:
+            path.write_bytes(data)
+            return
+        except OSError:
+            if i == 39:
+                raise
+            time.sleep(0.25)
+
+
 def cmd_submit(a) -> None:
     f = function(a.name)
     if case_clash(a.name):
@@ -624,7 +636,7 @@ def cmd_submit(a) -> None:
                 if b is None:
                     p.unlink(missing_ok=True)
                 else:
-                    p.write_bytes(b)
+                    put_back(p, b)
             for p in created:
                 p.unlink(missing_ok=True)
             run([sys.executable, project.build_tool("configure.py"), project.VERSION])
@@ -720,7 +732,7 @@ def cmd_submit_many(a) -> None:
             if b is None:
                 p.unlink(missing_ok=True)
             else:
-                p.write_bytes(b)
+                put_back(p, b)
         for p in created:
             p.unlink(missing_ok=True)
         run([sys.executable, project.build_tool("configure.py"), project.VERSION])

@@ -74,7 +74,7 @@ def score(r):
 
 
 def matched_names():
-    have = {p.stem for p in (ROOT / 'src' / 'auto').glob('*.c')} | {p.stem for p in (HUNT / 'matched').glob('*.c')}
+    have = {p.stem for p in (ROOT / 'src' / 'auto').glob('*.c*')} | {p.stem for p in (HUNT / 'matched').glob('*.c*')}
     try: have |= {x['name'] for x in json.load(open(ROOT / 'build' / 'workbench' / 'pending.json'))}
     except (OSError, ValueError, KeyError, TypeError): pass
     return have
