@@ -17,26 +17,36 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import abisweep  # noqa: E402
 import armsweep  # noqa: E402
+import cppsweep  # noqa: E402
 import shapes  # noqa: E402
+import shapes_cpp  # noqa: E402
 import shapes_o1  # noqa: E402
 
 LIMIT = 160  # variants of one draft
 
 
+def frame(asm):
+    m = re.search(r'^\s+sub sp, sp, #(\w+)', asm, re.M)
+    return int(m[1], 0) if m else 0
+
+
 def expand(job):
     (name, size, addr), asm, src, cpp, target = job
-    out, o1 = [], False
+    out, more, o1 = [], [], False
     try:
         o1 = bool(os.environ.get('SHAPES_O1'))
         out = shapes_o1.variants(src, asm)[:LIMIT * 3] if o1 else []
+        out += shapes_cpp.variants(src, asm)  # read from the asm: first, before the LIMIT
         out += armsweep.variants(src, asm)
         c, cc = abisweep.improve(((name, size, addr), asm, src, cpp, True))
         out += [x[3] for x in (cc if cpp else c)]
         if cpp and (p := shapes.plain_c(src)):
             out += []
+        if not cpp and '(**)(' in src and (c := cppsweep.convert(name, src, frame(asm))):  # an indirect call left in C
+            more = [c, *shapes_cpp.variants(c, asm)][:LIMIT]
     except Exception as e:  # noqa: BLE001 - one odd draft must not end the run
         print('expand', name, repr(e)[:150], flush=True)
-    return name, cpp, list(dict.fromkeys(out))[:LIMIT * (1 + 3 * o1)]
+    return name, [(cpp, s) for s in list(dict.fromkeys(out))[:LIMIT * (1 + 3 * o1)]] + [(True, s) for s in more]
 
 
 def judge(job):
@@ -82,7 +92,8 @@ def main():
         if x[4] and (c := shapes.plain_c(x[3])):
             fresh.append((n, False, c[0]))
     tried = 0
-    with Pool(a.j) as p:
+    p = Pool(a.j)
+    try:
         for rnd in range(a.rounds + 1):
             parts = []
             for cpp in (False, True):
@@ -119,7 +130,24 @@ def main():
             print(f'round {rnd}: {tried} variants, {len(found)} exact, {closer} of {len(rows)} closer, {len(jobs)} drafts to open, {time.time() - t0:.0f}s', flush=True)
             if not jobs or rnd == a.rounds or time.time() - t0 > a.minutes * 60:
                 break
-            fresh = [(n, cpp, s) for n, cpp, l in p.imap_unordered(expand, jobs, chunksize=4) for s in l]
+            fresh, wait = [], [(j[0][0], p.apply_async(expand, (j,))) for j in jobs]
+            last = time.time()
+            while wait and time.time() - last < 20:  # a regex that never ends on one draft must not stop the others
+                ready = [x for x in wait if x[1].ready()]
+                if ready:
+                    last = time.time()
+                    fresh += [(n, cpp, s) for _, r in ready for n, l in [r.get()] for cpp, s in l]
+                    wait = [x for x in wait if x not in ready]
+                time.sleep(0.05)
+            if wait:
+                stuck = {n for n, _ in wait}
+                print('stuck, left out:', sorted(stuck)[:20], flush=True)
+                for n in stuck:
+                    beam[n], rows[n][0] = {}, rows[n][0]
+                p.terminate()
+                p = Pool(a.j)
+    finally:
+        p.terminate()
     mark = '' if (ver, extra) == tuple(am.COMPILERS[0]) else f'{am.MARKER}{am.prof_str((ver, extra))} */\n'
     out = vs.OUT / 'found_beam.json'
     old = json.loads(out.read_text(encoding='utf-8')) if out.exists() else []

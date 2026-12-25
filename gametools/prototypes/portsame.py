@@ -22,6 +22,11 @@ MARK = re.compile(r'/\*\s*compiler:\s*([^*]+?)\s*\*/')
 SYM = re.compile(r'\b((?:func|data)_(?:ov\d+_)?[0-9a-f]{8}(?:_\w+)?)\b')
 
 
+def used(text):
+    """the func_/data_ names of the code (a `/* func_X from ... */` comment names the donor's own symbols)"""
+    return SYM.findall(re.sub(r'/\*.*?\*/|//[^\n]*', '', text, flags=re.S))
+
+
 def _job(args):
     name, path, prof = args
     import workbench as wb
@@ -141,6 +146,9 @@ def main():
         known |= set(re.findall(r'^(\S+)\s*=', lcf.read_text(encoding='utf-8', errors='replace'), re.M))
     dver = sorted(p.name for p in (donor / 'config').iterdir() if (p / 'arm9').is_dir())[0]
     dcomp = donor / 'config' / dver / 'compilers.txt'
+    toml = donor / 'game.toml'  # the donor's own default compiler, for its files without a marker
+    m = re.search(r'^mwcc_version\s*=\s*"([^"]+)"', toml.read_text(encoding='utf-8'), re.M) if toml.exists() else None
+    ddef = m.group(1) if m else '2.0/sp1p5'
     dprof = {}
     if dcomp.exists():
         for line in dcomp.read_text(encoding='utf-8').splitlines():
@@ -212,7 +220,7 @@ def main():
         text = f.read_text(encoding='utf-8', errors='replace')
         if n != dn:
             text = re.sub(r'\b' + re.escape(dn) + r'\b', n, text)
-        bad = [s for s in SYM.findall(text) if s != n and s not in known]
+        bad = [s for s in used(text) if s != n and s not in known]
         if (bad or n != dn) and dl is not None:
             mp = rename_map(dl, hl, dn, n)
             if mp is None and n != dn:
@@ -221,7 +229,7 @@ def main():
             if mp:
                 text = re.sub(r'\b(' + '|'.join(map(re.escape, sorted(mp, key=len, reverse=True))) + r')\b',
                               lambda x: mp[x.group(1)], text)
-                bad = [s for s in SYM.findall(text) if s != n and s not in known]
+                bad = [s for s in used(text) if s != n and s not in known]
                 if not bad:
                     mapped += 1
                     p2 = out / 'src' / (n + f.suffix)
@@ -233,7 +241,7 @@ def main():
             if g:
                 text = re.sub(r'\b(' + '|'.join(map(re.escape, sorted(g, key=len, reverse=True))) + r')\b',
                               lambda x: g[x.group(1)], text)
-                bad = [s for s in SYM.findall(text) if s != n and s not in known]
+                bad = [s for s in used(text) if s != n and s not in known]
                 p2 = out / 'src' / (n + f.suffix)
                 p2.write_text(text, encoding='utf-8', newline='\n')
                 f = p2
@@ -241,7 +249,7 @@ def main():
             skipped += 1
             continue
         m = MARK.match(text.lstrip('﻿').split('\n', 1)[0])
-        prof = ' '.join(m.group(1).split()) if m else dprof.get(n, '2.0/sp1p5')
+        prof = ' '.join(m.group(1).split()) if m else dprof.get(dn, dprof.get(n, ddef))
         jobs.append((n, str(f), prof))
     if a.map_relocs:
         print(f'{mapped} donor files renamed through the relocations', flush=True)
