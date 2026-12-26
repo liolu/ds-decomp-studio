@@ -53,6 +53,8 @@ def build(quiet=False):
             data = json.load(open(rj, encoding='utf-8'))
         except (OSError, ValueError):
             continue
+        if not isinstance(data, dict):
+            continue
         rows = []
         for n, v in data.items():
             if not isinstance(v, dict):

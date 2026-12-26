@@ -21,6 +21,13 @@ function, gets it.
 Second exception, for `BuildInfo` only (NitroSDK crt0 `_start_ModuleParams` + the `[SDK+...]` version string, data the
 original build places inside `.text`): `#pragma define_section NAME ".text" ".text"` and `__declspec(NAME)` with that
 NAME are allowed (user decision 2026-11-10).
+
+Third exception, for the functions of RUNTIME_PRAGMAS only (the compiler's own C++ exception runtime): one
+`#pragma exception_terminate` or `#pragma exception_magic`. These pragmas exist for that library alone, and the
+unwinder of the original is built with them (user left the choice to Claude, 2026-12-26).
+
+Fourth exception, for every function: `__attribute__((aligned(N)))` on a variable. The SDK writes it (ATTRIBUTE_ALIGN)
+and it changes the address of the data only, no instruction (same decision, 2026-12-26).
 """
 import re
 
@@ -49,6 +56,12 @@ TEXT_SECTION = re.compile(r'^[ \t]*#[ \t]*pragma[ \t]+define_section[ \t]+(\w+)[
 TEXT_DATA_NAMES = ("BuildInfo",)
 
 
+# the C++ exception runtime of the compiler: UnwindStack, HandleUnexpected, __unexpected and their names in the games
+RUNTIME_PRAGMAS = {"func_0202e4b4": "exception_terminate", "func_0202efe8": "exception_terminate",
+                   "__unexpected": "exception_magic"}
+ALIGNED = re.compile(r"\b__attribute__\s*\(\(\s*aligned\s*\(\s*\d+\s*\)\s*\)\)")
+
+
 def _allow_sinit(code: str, section: re.Pattern = INIT_SECTION) -> str:
     """Remove the allowed section declarations and their __declspec uses (__sinit_ functions: .init/.ctor;
     BuildInfo: .text)."""
@@ -65,6 +78,9 @@ def fake_match(code: str, base: str | None, name: str | None = None) -> str | No
         code = _allow_sinit(code)
     elif name in TEXT_DATA_NAMES:
         code = _allow_sinit(code, TEXT_SECTION)
+    if name in RUNTIME_PRAGMAS:
+        code = re.sub(r"(?m)^[ \t]*#[ \t]*pragma[ \t]+" + RUNTIME_PRAGMAS[name] + r"[ \t]*\r?$", "", code, count=1)
+    code = ALIGNED.sub(" ", code)
     c, b = _STRIP.sub(" ", code), _STRIP.sub(" ", base or "")
     for pattern, why in FAKE:
         if len(pattern.findall(c)) > len(pattern.findall(b)):

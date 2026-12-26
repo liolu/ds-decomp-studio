@@ -686,6 +686,67 @@ to hide it: replace it.
   in r0/r1 at `f()` (`atan2(dy, dx)`), linear congruential generator as an inline function, `switch` with cases below zero (`adds; addpl pc`),
   `X[(u32) (i + 6)]` written twice instead of a temporary, `X[i][j]` for `mla`, extern table of the wrong width
 
+## Library sources with every compiler, statics owned by the function (HoM EU, 2026-12-25)
+- **donorver** `prototypes/donorver.py DONORS_DIR REPO[,REPO] [--match RE] [--versions V,V] [--glob '**/*.cpp'] [--opt=...] --unmatched`:
+  compiles the public library sources with every mwcc version and compares with the functions still missing. donors.sqlite only
+  knows two compilers. A `near` line above 80 % is worth reading (`--keep` leaves the object): MBi_ParentCallback and
+  MBi_ChildCallback were an older SDK version, only the `ending` checks had to go. C++ sources need `--opt="-O4,p -Cpp_exceptions on"`
+- one overlay can mix compilers: HoM ov123 has 1.2/base (CPS, SSL), 1.2/sp3 (G2D, DWC) and 1.2/sp4 (DWC utility windows)
+- **((void) 0)** keep the emptied SDK asserts inside the inline functions of a header: they change the 1.2/sp3 schedule
+- **ownstatic** `prototypes/ownstatic.py DRAFTS.json OUT`: a variable declared `static` in the function instead of `extern` moves
+  its store across volatile reads (CTRDGi_InitModuleInfo). `/* thunkobj: rename OLD = NEW */` also accepts such a static, for the
+  other files that still share the variable
+- **autoperm** has a new move, a parameter copied into a local (CPSi_big_div), and `--seed`, `--pad`
+- **asmunit** `prototypes/asmunit.py SRC MODULE START END` (hand-written asm range -> C asm file, checked) and
+  **draftmatrix** `prototypes/draftmatrix.py` (all drafts x struct padding x profiles)
+- (dead end) MB_Init is byte-identical only with a function of the same file that uses mbi_life_frame: a stand-in is fake code
+  (R17). It needs mb_wm_base.c merged, whose ChildCallback wants `-O2,p`
+
+## Last-mile levers: near misses of 2 to 50 words (HoM EU, 2026-12-26, three teams of Opus agents, all 89 matched)
+Order to try on a near miss: globsize, guardforms, argcount, rettype, typeclimb (each under a minute), then the manual levers.
+- **batchscore** `prototypes/batchscore.py NAME FILE...`: 40 variants/s in one compiler call (library for all the tools below).
+- **globsize** `prototypes/globsize.py NAME FILE`: declares every extern object with its REAL size (up to the next symbol) and `int`
+  index parameters. QuadArrow 53 -> 0, func_ov112_020e7d20 31 -> 0; also removed odd profiles on two matched functions.
+- **guardforms** `prototypes/guardforms.py NAME FILE`: `if (ok) { A } else { return; }` for each early exit. The block's last `b` is deleted
+  after register allocation and the block is scheduled again. ScanParentCallback 6 -> 0 (after 30,000 blind variants).
+- **argcount / rettype / typeclimb** `prototypes/*.py`: missing call arguments; callee `void` against `s32`; `int` against `s32` (long).
+- **real constructor** (manual): a function that stores a vtable at [this] and returns `this` is `T::T()`; when it resists, give the base class a
+  destructor (`struct T : B`, `~B();`): the loop addressing changes even with exceptions off. Marker `thunkobj: keep NAME = _ZN..C1Ev`.
+- **new X** (manual): `void *m = alloc(size); return m != 0 ? Init((X *) m) : (X *) m;` with an inline Init: the ternary's copy is deleted late.
+- **100-pcode block cut** (manual, `mwcc_ra/stmtcount.py`): stores after a loop in the wrong order by groups = the cut has to move a few pcodes;
+  a zeroing constructor costs 2 pcodes per field, `Fx r; r.v = v; r.v -= b.v;` and `return Fx(v - b.v);` do not count the same.
+- **inline getter on an index** (manual): two scratch registers swapped between a table base and `id * sizeof`: read the fields through
+  `static inline u32 GetX(s32 id)`. A getter taking `u32` beside direct `int` indexes forces the address to be computed again.
+- **repeat the expression** (manual): only `[sp, #N]` differ: write `y + k` everywhere instead of a local; give each `case` its own counters.
+- **function-owned .rodata/.data/.bss**: block-scoped initialised arrays and statics. In symbols.txt the names become `@NN` / `name$NN`, `local`;
+  when another file uses the static, `thunkobj: rename` (C++ file only).
+- **function-owned globals + `-ipa file`** (manual): an extern "struct" whose order looks like a hidden block boundary or an impossible alias can be
+  several globals DEFINED in the function's own file: with `-ipa file` mwcc addresses them from one base (`[r1]`, `[r1, #0xc]`). Sign: the draft
+  needs a struct larger than the space before the next symbol. Every global must be used in the file, so bring the neighbour functions into
+  it, and try the declaration orders (offsets follow them). func_ov119_020efe68, 8 functions in one file, after three failed teams.
+- **real class tree** (manual): constructors storing several vtables: write true `virtual` classes, with the abstract class in between (a slot
+  shared by all derived vtables and missing in the root vtable). Its vtable stores are deleted but count for the 100-pcode cut.
+  Markers `thunkobj: vtable _ZTVx = data_y` and `extern OLD = NEW`. func_ov004_020cbb8c; one tree for 8 functions, two odd flags gone.
+- **repeat the common product** (manual): fixed-point code with rotated registers: `Mul(Mul(cx, dist), sy)` and `Mul(Mul(cx, dist), cy)` instead of
+  a local for `cx * dist`. func_ov111_020e24fc 17 -> 0.
+- **shared helper with a parameter that is 0** (manual): a flag test with an unused result before the same store on both sides:
+  `static inline void SetLineStart(s32 n, s32 side, s32 indent)`. MessageCodeControl and its twin.
+- **ghoststore** `prototypes/ghoststore.py NAME FILE`: finds a deleted store `x = 0; x = v;`. ObjAnimePatWorkSetForAob2Data 8 -> 0 (diagnosis; keeping it
+  in the source is the user's decision).
+- **thunkobj: data NAME**: adds the `$d` mapping symbol to data placed in .text (SDK version strings, module params): objdiff 40 % -> 100 %.
+- **count the file's variables** (manual, `-ipa file`): mwcc sorts ALL the variables of a file together, .bss ones included, with an unstable sort. When
+  two variables of `.data` come out swapped whatever their declaration order, a variable of the original file is missing: declare the ones the
+  SDK file has, then try the declaration orders. MB_Init (NitroSDK mb_wm_base.c): the invented callback of the first match was
+  only standing for `scanParam`, `wmBuf`, `p_mbi_param`, `mbc`. Functions the linker removed (MB_SetLifeTime) can stay in the source: `ld_align`
+  empties an unreferenced function that the game's symbols do not know, when the size then fits exactly.
+- **thunkobj: join .bss**: a variable with `aligned(32)` gets a .bss section of its own; joined as the linker does.
+- **inline tables of hand-written assembly**: `.L_ADDR kind:data(any) addr:... local` in symbols.txt gives the target its `$d`, so objdiff stops reading a
+  jump table as instructions (96.7 % -> 100 %). Needs the dsd fork of 2026-12-26 (no type, no size, not checked by name). A second entry point that
+  starts with a conditional branch: `kind:function(arm,size=N,unknown)`.
+- **compare the dropped exception record** (`-Cpp_exceptions on` + `thunkobj: keep`): compile without the marker and compare `.exception` with the ROM's
+  record (address in the third word of the .exceptix entry). Identical = right source and options (UnwindStack, HandleUnexpected, __unexpected).
+- `mwcc_ra/passes.py FILE FUNC`: pcode after every backend pass, only the passes that change something.
+
 ## Known dead ends (do not retry without a new idea)
 - **bitfield-u32** `prototypes/bitfield.py` (m2c `(u32) (E << A) >> B` -> read through a bitfield struct at E's
   address): HoM 2026-12-04, 15 near misses with such pairs -> the compiled code is identical every time (0 changed).

@@ -1,18 +1,20 @@
 """autoperm.py - random source search on the near misses, no template to write (ARM games).
 
     cd games/<L>/<game>
-    python ../../../../studio/gametools/prototypes/autoperm.py DRAFTS.json OUTDIR [--secs 45] [-j 6] [--max-dist 40] [--prof P]
+    python ../../../../studio/gametools/prototypes/autoperm.py DRAFTS.json OUTDIR [--secs 45] [-j 6] [--max-dist 40] [--prof P] [--seed S] [--pad globals|all]
 
-DRAFTS.json: [[name, distance, file], ...]. Every move is one that solved a function by hand: declaration order, one variable
+DRAFTS.json: [[name, distance, file], ...], with an optional 4th item: the profile of that function (else --prof). Every move is one that solved a function by hand: declaration order, one variable
 split in two at an assignment (or two merged), local types, order of neighbouring statements, a temp written inline, operands
-swapped. A move may break the meaning of the source: only byte-identical code is kept, so an exact result is right anyway.
+swapped, a parameter copied into a local (HoM CPSi_big_div, 2026-12-25). A move may break the meaning of the source: only byte-identical code is kept, so an exact result is right anyway.
 Exact sources go to OUTDIR/NAME.ext, better ones to OUTDIR/tmp/NAME.ext; one line per function on stdout.
+--pad: every start is also tried with its global (or all) struct types grown (draftmatrix.padded): with mwcc 2.0 a field of a
+struct that is declared too short may alias anything, and no statement order repairs that.
 Why: Valkyrie Profile, 2026-12-25 (func_02067514 was one reused variable, func_ov002_020c97b4 one declaration order).
 """
 import argparse, json, math, random, re, struct, sys, time, difflib
 from multiprocessing import Pool
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); sys.path.insert(1, str(Path(__file__).resolve().parent))
 T = r'(?:s32|u32|int|s16|u16|s8|u8|s64|u64|BOOL)'
 DECL = re.compile(r'^(\s+)((?:const |volatile |struct |unsigned )*[A-Za-z_]\w*(?: \w+)?)\s*(\**)\s*(\w+);\s*$')
 FPTR = re.compile(r'^\s+[\w ]+\**\s*\(\*\w+\)\([^;]*\);\s*$')
@@ -211,6 +213,19 @@ def m_set(r, D, B):
     return D[:q] + N + D[q:], B
 
 
+def m_param(r, D, B):
+    # a parameter is copied into a local, used from there on: it then gets its register like a local, not like an argument
+    c = [n for n in PARAMS if n in PTYPES and any(re.search(r'(?<![.>\w])%s\b' % n, l) for l in B)]
+    if not c or len(D) > 16: return None
+    n = r.choice(c); k = 1
+    while any(re.search(r'\b%s_c%d\b' % (n, k), x) for x in D + B): k += 1
+    new = '%s_c%d' % (n, k); T0 = [i for i in range(len(B)) if B[i].strip() and is_stmt(B[i]) and ind(B[i]) == 4][:6]
+    i = r.choice([0, 0] + T0) if T0 else 0
+    B = B[:i] + ['    %s = %s;' % (new, n)] + [re.sub(r'(?<![.>\w])%s\b' % n, new, l) for l in B[i:]]
+    D = D[:]; D.insert(r.randrange(len(D) + 1), '    %s%s;' % (PTYPES[n], new))
+    return D, B
+
+
 def loose(src, name):
     # C only: prototypes without parameter lists, and the function itself with 4 parameters
     src = re.sub(r'^((?:extern )?[A-Za-z_][\w ]*[ *]+\**)(\w+)\([^()]*\);', r'\1\2();', src, flags=re.M)
@@ -223,13 +238,17 @@ def loose(src, name):
 
 
 PARAMS = []
-MOVES = [(m_reread, 4), (m_set, 1), (m_arg, 5), (m_decl, 6), (m_type, 2), (m_swap, 3), (m_move, 2), (m_split, 3), (m_merge, 2), (m_inline, 2), (m_temp, 1), (m_comm, 2)]
+PTYPES = {}
+PAD = ''
+SEED = ''  # --seed: another run, other random choices
+MOVES = [(m_reread, 4), (m_set, 1), (m_arg, 5), (m_decl, 6), (m_type, 2), (m_swap, 3), (m_move, 2), (m_split, 3), (m_merge, 2), (m_inline, 2), (m_temp, 1), (m_comm, 2), (m_param, 2)]
 PER = 24  # variants of one compiler call
 BAG = [f for f, w in MOVES for _ in range(w)]
 
 
 def work(a):
-    name, files, secs, prof, out = a
+    global SEED, PAD
+    name, files, secs, prof, out, SEED, PAD = a
     import workbench as wb
     pc = wb.pc
     try:
@@ -272,21 +291,26 @@ def work(a):
         m = re.search(r'^[^\n;{}#]*\b%s\([^;{}]*\)\s*\{\n' % name, q, re.M); e = q.find('\n}', m.end()) + 3
         return q[:m.start()], q[m.start():e], q[e:]
     score = lambda q: bulk([q])[0]
-    r = random.Random(name); S = []
+    r = random.Random(name + SEED); S = []
     X = []
     for f in files:
         q = re.sub(r'/\* thunkobj:.*?\*/\n', '', Path(f).read_text(encoding='utf-8', errors='replace')); X.append((q, f))
-        if f.endswith('.c'): X.append((loose(q, name), f))
+        if PAD:
+            import draftmatrix
+            g = draftmatrix.padded(q, PAD)
+            if g != q: X[-1] = (g, f)
+        if f.endswith('.c') and not PAD: X.append((loose(q, name), f))
     for q, f in X:
         p = split_body(q, name)
         if p:
             h, D, B, t = p; J = lambda D, B, h=h, t=t: h + '\n'.join(D) + ('\n\n' if D else '') + '\n'.join(B) + '\n' + t
-            S.append([score(J(D, B)), D, B, J, Path(f).suffix, re.findall(r'(\w+)\s*(?=,|$)', h[h.rindex(name):].split('(', 1)[1].rsplit(')', 1)[0])])
+            sg = h[h.rindex(name):].split('(', 1)[1].rsplit(')', 1)[0]
+            S.append([score(J(D, B)), D, B, J, Path(f).suffix, re.findall(r'(\w+)\s*(?=,|$)', sg), {m[2]: m[1] for q1 in sg.split(',') for m in [re.fullmatch(r'\s*([\w ]+?[ *]+)(\w+)\s*', q1)] if m}])
     S = [x for x in S if x[0] < 9999]
     if not S: return name, None, None, 0, 'no usable draft'
     first = min(x[0] for x in S); best = min(S, key=lambda x: x[0])[:]; tries = 0; seen = set(); t0 = time.time(); share = secs / len(S)
     for s in S:
-        cur = s[:]; t1 = time.time(); stale = 0; PARAMS[:] = [x for x in s[5] if x != 'void']
+        cur = s[:]; t1 = time.time(); stale = 0; PARAMS[:] = [x for x in s[5] if x != 'void']; PTYPES.clear(); PTYPES.update(s[6])
         while time.time() - t1 < share and best[0]:
             G = []; Q = []
             for _ in range(PER * 4):
@@ -313,13 +337,14 @@ def work(a):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('drafts'); ap.add_argument('out'); ap.add_argument('--secs', type=float, default=45)
-    ap.add_argument('-j', type=int, default=6); ap.add_argument('--max-dist', type=int, default=40); ap.add_argument('--prof', default='2.0/sp2p2'); ap.add_argument('--only', default='')
-    a = ap.parse_args(); F = {}
+    ap.add_argument('-j', type=int, default=6); ap.add_argument('--max-dist', type=int, default=40); ap.add_argument('--prof', default='2.0/sp2p2'); ap.add_argument('--only', default=''); ap.add_argument('--seed', default=''); ap.add_argument('--pad', default='', choices=['', 'globals', 'all'])
+    a = ap.parse_args(); F = {}; pf = {}
     import hunt
     done = hunt.matched_names(); only = set(a.only.split(',')) - {''}
-    for n, d, f in sorted(json.load(open(a.drafts)), key=lambda x: x[1]):
+    for n, d, f, *p in sorted(json.load(open(a.drafts)), key=lambda x: x[1]):
+        if p and p[0] and n not in pf: pf[n] = p[0]
         if n not in done and d <= a.max_dist and (not only or n in only) and Path(f).exists() and len(F.setdefault(n, [])) < 3: F[n].append(f)
-    J = [(n, f, a.secs, a.prof, a.out) for n, f in F.items()]; ex = 0; bt = 0
+    J = [(n, f, a.secs, pf.get(n, a.prof), a.out, a.seed, a.pad) for n, f in F.items()]; ex = 0; bt = 0
     print(len(J), 'functions', flush=True)
     with Pool(a.j, maxtasksperchild=4) as P:
         for n, s, b, t, e in P.imap_unordered(work, J):

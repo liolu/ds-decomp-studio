@@ -17,6 +17,9 @@ inlined at every return) as an extra `.text` section of its own, which the origi
 `-nodead` link keeps (HoM func_ov123_020d4b78: `Vec::~Vec`, 0x18 bytes, the overlay shifts). When a source
 object's `.text` sections are larger than its delinks range and removing the ones nothing references makes it
 exactly that size, the copy is linked with those sections emptied. Objects that already fit are never touched.
+The same goes for library functions the game never calls, when the source keeps them because they decide how mwcc lays
+out the variables of the file (HoM mb_wm_base_2.c: MB_SetLifeTime, MB_SetPowerSaveMode): unreferenced, and no symbol of
+that name in the config.
 `merge_objects = true` in game.toml: ld_merge.py joins the objects first (games with thousands of files: the link of
 GTA Chinatown Wars, 21,441 files, went from more than 10 minutes to 8 seconds). Off by default.
 Then it runs the linker command with the lcf / @objects arguments replaced. Nothing to do -> runs it unchanged.
@@ -88,6 +91,14 @@ def elf(b):
     return secs
 
 
+def known_symbols():
+    """Every symbol name of the game's config, read once and only when an object is too large."""
+    if not hasattr(known_symbols, 'names'):
+        known_symbols.names = {l.split(' ', 1)[0] for f in Path('config').glob('*/arm9/**/symbols.txt')
+                               for l in f.read_text(encoding='utf-8').splitlines()}
+    return known_symbols.names
+
+
 def dead_sections(path: Path, want: int):
     """Indexes of extra code sections to empty so that the object's code is `want` bytes, or None."""
     b = path.read_bytes()
@@ -122,6 +133,17 @@ def dead_sections(path: Path, want: int):
             if k < nsym and sym_sec[k] != x['info']:
                 referenced.add(sym_sec[k])
     dead = [i for i in code[1:] if i not in referenced]
+    keep = [i for i in code if i not in dead]
+    if dead and total(keep) == want:
+        return dead
+    # library functions of the source that the game never calls: unreferenced, and unknown to its symbols
+    names = {}
+    for k in range(nsym):
+        name_off, _v, _s, info = struct.unpack_from('<IIIB', b, symtab['off'] + k * 16)
+        if info & 15 == 2:
+            o = secs[symtab['link']]['off'] + name_off
+            names.setdefault(sym_sec[k], []).append(bytes(b[o:b.index(0, o)]).decode('latin-1'))
+    dead = [i for i in code if i not in referenced and names.get(i) and not known_symbols() & set(names[i])]
     keep = [i for i in code if i not in dead]
     return dead if dead and total(keep) == want else None
 
