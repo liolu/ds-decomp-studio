@@ -733,7 +733,8 @@ Order to try on a near miss: globsize, guardforms, argcount, rettype, typeclimb 
   `static inline void SetLineStart(s32 n, s32 side, s32 indent)`. MessageCodeControl and its twin.
 - **ghoststore** `prototypes/ghoststore.py NAME FILE`: finds a deleted store `x = 0; x = v;`. ObjAnimePatWorkSetForAob2Data 8 -> 0 (diagnosis; keeping it
   in the source is the user's decision).
-- **thunkobj: data NAME**: adds the `$d` mapping symbol to data placed in .text (SDK version strings, module params): objdiff 40 % -> 100 %.
+- **thunkobj: data NAME**: adds the `$d` mapping symbol to data placed in .text (SDK version strings, module params). Only needed with a dsd that marks
+  such data in the target object: 0.12.1-dsi.3 does not, and the published games need no marker.
 - **count the file's variables** (manual, `-ipa file`): mwcc sorts ALL the variables of a file together, .bss ones included, with an unstable sort. When
   two variables of `.data` come out swapped whatever their declaration order, a variable of the original file is missing: declare the ones the
   SDK file has, then try the declaration orders. MB_Init (NitroSDK mb_wm_base.c): the invented callback of the first match was
@@ -741,7 +742,7 @@ Order to try on a near miss: globsize, guardforms, argcount, rettype, typeclimb 
   empties an unreferenced function that the game's symbols do not know, when the size then fits exactly.
 - **thunkobj: join .bss**: a variable with `aligned(32)` gets a .bss section of its own; joined as the linker does.
 - **inline tables of hand-written assembly**: `.L_ADDR kind:data(any) addr:... local` in symbols.txt gives the target its `$d`, so objdiff stops reading a
-  jump table as instructions (96.7 % -> 100 %). Needs the dsd fork of 2026-12-26 (no type, no size, not checked by name). A second entry point that
+  jump table as instructions (96.7 % -> 100 %). Needs dsd 0.12.1-dsi.3 (`dsd = "dsi-enhanced"` in game.toml) (no type, no size, not checked by name). A second entry point that
   starts with a conditional branch: `kind:function(arm,size=N,unknown)`.
 - **compare the dropped exception record** (`-Cpp_exceptions on` + `thunkobj: keep`): compile without the marker and compare `.exception` with the ROM's
   record (address in the third word of the .exceptix entry). Identical = right source and options (UnwindStack, HandleUnexpected, __unexpected).
