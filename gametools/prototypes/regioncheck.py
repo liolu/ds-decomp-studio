@@ -18,8 +18,8 @@ import regionalign as R
 import relocfill as F
 
 
-def strict(v, write):
-    W = Path('.'); mods=R.modules(W,v); at={}
+def strict(ver, write):
+    W = Path('.'); mods=R.modules(W, ver); at={}
     for m,(c,b,i) in mods.items():
         for l in (c/'symbols.txt').read_text(encoding='utf8').splitlines():
             q=re.match(r'(\S+) kind:function\((\w+),size=0x(\w+)\S* addr:0x(\w+)',l)
@@ -27,7 +27,7 @@ def strict(v, write):
     bad=0;seen=set()
     for m,(c,b,img) in mods.items():
         for rel in re.findall(r'(?m)^(src/\S+):\n    complete',(c/'delinks.txt').read_text(encoding='utf8')):
-            o=(W/'build'/v/rel).with_suffix('.o')
+            o=(W/'build'/ ver/rel).with_suffix('.o')
             if not o.exists(): continue
             d=o.read_bytes()
             so,=struct.unpack_from('<I',d,32);n,=struct.unpack_from('<H',d,48)
@@ -46,18 +46,18 @@ def strict(v, write):
     print(bad,'different',len(seen))
 
 
-def shift(v, write):
-    d=(Path('build') / v / 'arm9.o').read_bytes()
+def shift(ver, write):
+    d=(Path('build') / ver / 'arm9.o').read_bytes()
     so,=struct.unpack_from('<I',d,32);n,=struct.unpack_from('<H',d,48)
     sec=[struct.unpack_from('<10I',d,so+40*i) for i in range(n)];st=next(s for s in sec if s[1]==2);sr=sec[st[6]][4]
     at={}
     for o in range(st[4],st[4]+st[5],16):
         a,v,z,i,_,x=struct.unpack_from('<IIIBBH',d,o); at.setdefault(d[sr+a:d.index(b'\0',sr+a)].decode('latin-1'),set()).add(v&~1)
     last={}
-    names = [''] + [p.name for p in sorted((Path('config') / v / 'arm9' / 'overlays').iterdir())]
+    names = [''] + [p.name for p in sorted((Path('config') / ver / 'arm9' / 'overlays').iterdir())]
     for m in['itcm','dtcm',*names]:
         L=[]
-        for l in (Path('config') / v / 'arm9'/m/'symbols.txt' if m in('','itcm','dtcm') else Path('config/jp/arm9/overlays')/m/'symbols.txt').read_text(encoding='utf8').splitlines():
+        for l in (Path('config') / ver / 'arm9'/m/'symbols.txt' if m in('','itcm','dtcm') else Path('config') / ver / 'arm9' / 'overlays'/m/'symbols.txt').read_text(encoding='utf8').splitlines():
             q=re.match(r'(\S+) kind:(\w+).*addr:0x(\w+)',l)
             if q: L.append((int(q[3],16),q[1],q[2]))
         s=0;c=0
@@ -70,13 +70,13 @@ def shift(v, write):
             s=t
 
 
-def order(v, write):
-    t='\n'.join(p.read_text(encoding='utf8') for p in (Path('config') / v).rglob('delinks.txt'))
+def order(ver, write):
+    t='\n'.join(p.read_text(encoding='utf8') for p in (Path('config') / ver).rglob('delinks.txt'))
     A={}
-    for p in (Path('config') / v).rglob('symbols.txt'):
+    for p in (Path('config') / ver).rglob('symbols.txt'):
         for m in re.finditer(r'(?m)^(\S+) kind:function\S* addr:0x(\w+)',p.read_text(encoding='utf8')): A[m[1]]=int(m[2],16)
     for rel in re.findall(r'(?m)^(src/\S+):\n    complete',t):
-        o=(Path('build') / v/rel).with_suffix('.o')
+        o=(Path('build') / ver/rel).with_suffix('.o')
         if not o.exists(): continue
         d=o.read_bytes();so,=struct.unpack_from('<I',d,32);n,=struct.unpack_from('<H',d,48)
         sec=[struct.unpack_from('<10I',d,so+40*i) for i in range(n)];st=next(s for s in sec if s[1]==2);sr=sec[st[6]][4]
@@ -94,8 +94,8 @@ def order(v, write):
             Path(rel).write_text(out+s[k:],encoding='utf8',newline='\n')
 
 
-def bss(v, write):
-    C=Path('config') / v / 'arm9'
+def bss(ver, write):
+    C=Path('config') / ver / 'arm9'
     for d in[C,C/'itcm',C/'dtcm',*sorted((C/'overlays').iterdir())]:
         if not (d/'symbols.txt').exists(): continue
         A=sorted({int(m[2],16):m[1] for m in re.finditer(r'(?m)^(\S+) kind:(?!function|label).*addr:0x(\w+)',(d/'symbols.txt').read_text(encoding='utf8'))}.items())
