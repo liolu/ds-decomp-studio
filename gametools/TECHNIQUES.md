@@ -46,6 +46,10 @@ Three levels:
 
 ## Prototypes (studio/gametools/prototypes) - see prototypes/README.md
 
+- **region-transplant** (a finished region gives the others; HoM EU -> USA and JP, 41-44 % -> 100 % code, ROM identical): `prototypes/regionalign.py`/`regionpair.py` (address map from the bytes), `regionport.py` (sources, headers and config rewritten with the region's addresses), `constport.py` (functions that differ only by constants or addresses), then only the real differences by hand or agents. SDK of another version: `donor_match.py` finds nearly all of it in the other games (HoM JP: 141 + 81 of 82).
+- After a transplant "judged identical" is not enough, the judge masks references: `refname.py` (names against relocs.txt), `relocfill.py`, `renamedata.py`, `excgen.py`, then `regioncheck.py VER strict|order|bss|shift` (HoM JP: 85 wrong functions the judge had accepted, 10 files in reverse order, 9 wrong array sizes).
+- Older mwcc (1.2) emits a file's functions in source order, 2.0 can be the reverse: a shared source file may need its definitions reordered per region.
+
 - **array-global** `prototypes/arrayglobal.py NAME FILE.c` (proto_run): `extern T data_X;` -> `extern s32 data_X[];`,
   word fields `M2C_FIELD(&data_X, s32 *, K)` -> `data_X[K/4]`, other uses read the array through T. mwccarm
   materialises an array symbol differently (register allocation, literal-pool order). HoM 2026-12-04: 51 near misses
