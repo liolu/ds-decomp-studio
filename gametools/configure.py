@@ -60,7 +60,8 @@ DSD_VERSION = 'v0.12.1'
 # (github.com/liolu/ds-decomp, branch dsi-enhanced), downloaded from its releases into the same ./dsd file
 DSD_DSI_VERSION = 'v0.12.1-dsi.3'
 DSD_TOOL = "dsd-dsi" if GAME_CFG.get("dsd") == "dsi-enhanced" else "dsd"
-DSD_WANTED = DSD_DSI_VERSION if DSD_TOOL == "dsd-dsi" else DSD_VERSION
+# game.toml: dsd_version = "..." -> a newer release of that dsd for this game only
+DSD_WANTED = GAME_CFG.get("dsd_version") or (DSD_DSI_VERSION if DSD_TOOL == "dsd-dsi" else DSD_VERSION)
 WIBO_VERSION = '1.2.0' if sys.platform == 'darwin' else '0.6.16'
 SJISWRAP_VERSION = 'v1.2.2'
 OBJDIFF_VERSION = 'v3.8.2'
