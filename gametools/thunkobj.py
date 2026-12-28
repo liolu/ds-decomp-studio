@@ -58,6 +58,13 @@ mwcc puts a variable with its own alignment (`__attribute__((aligned(32)))`) in 
 section for the range. The second is appended to the first at its alignment, where the linker puts it, so objdiff
 compares the same layout. Found Heroes of Mana (2026-12-26): scanParam of mb_wm_base_2.cpp.
 
+Another marker is for assembly with a table inside a function (mwasm `dcd` words):
+
+    /* thunkobj: data as code */
+
+The object's `$d` mapping symbols become `$a`, because the delinked object has none inside a function and objdiff would
+otherwise score the same bytes as different (words on one side, instructions on the other). No byte changes.
+
 Usage:
     thunkobj.py SOURCE OBJECT -- COMPILER COMMAND...   compile, then rewrite OBJECT if SOURCE has the marker
     thunkobj.py --obj IN.o OUT.o NAME TARGET          rewrite only
@@ -84,6 +91,21 @@ DATA = re.compile(r"/\*\s*thunkobj:\s*data\s+(\S+?)\s*\*/")
 
 # /* thunkobj: join .bss */
 JOINBSS = re.compile(r"/\*\s*thunkobj:\s*join\s+\.bss\s*\*/")
+
+
+CODE = re.compile(r"/\*\s*thunkobj:\s*data as code\s*\*/")
+
+
+def data_as_code(obj: Path) -> None:
+    b = bytearray(Path(obj).read_bytes())
+    secs = _elf(b)
+    symtab = next(x for x in secs if x["type"] == 2)
+    stroff = secs[symtab["link"]]["off"]
+    for o in range(symtab["off"], symtab["off"] + symtab["size"], 16):
+        at = stroff + struct.unpack_from("<I", b, o)[0]
+        if b[at:at + 3] == b"$d\0":
+            b[at + 1] = ord("a")
+    Path(obj).write_bytes(bytes(b))
 
 
 def marker(source: str):
@@ -309,6 +331,8 @@ def rewrite_source(source: str, obj: Path) -> None:
     k = KEEP.search(source)
     if k:
         keep_only(obj, k.group(1), k.group(2) or k.group(1))
+    if CODE.search(source):
+        data_as_code(obj)
     for r in RENAME.finditer(source):
         rename_symbol(obj, r.group(1), r.group(2))
     for r in VTABLE.finditer(source):

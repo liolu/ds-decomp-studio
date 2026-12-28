@@ -23,6 +23,7 @@ that name in the config.
 `merge_objects = true` in game.toml: ld_merge.py joins the objects first (games with thousands of files: the link of
 GTA Chinatown Wars, 21,441 files, went from more than 10 minutes to 8 seconds). Off by default.
 Then it runs the linker command with the lcf / @objects arguments replaced. Nothing to do -> runs it unchanged.
+With --drop-exception-table (game.toml: drop_exception_table) the lcf `EXCEPTION` directive is left out.
 Inputs are never modified (no ninja dirty loop).
 """
 import bisect, re, shutil, struct, subprocess, sys
@@ -166,6 +167,9 @@ def strip_sections(src: Path, dst: Path, dead: list):
 
 def main():
     cmd = sys.argv[1:]
+    drop_eh = cmd[:1] == ['--drop-exception-table']
+    if drop_eh:
+        del cmd[0]
     lcf_i = next((i for i, a in enumerate(cmd) if a.endswith('.lcf')), None)
     obj_i = next((i for i, a in enumerate(cmd) if a.startswith('@')), None)
     if lcf_i is None or obj_i is None:
@@ -201,7 +205,7 @@ def main():
                 dead[name] = d
     toml = Path('game.toml')
     merge = toml.exists() and re.search(r'^merge_objects\s*=\s*true', toml.read_text(encoding='utf-8'), re.M)
-    if not aligns and not extra and not dead and not merge:
+    if not aligns and not extra and not dead and not merge and not drop_eh:
         sys.exit(subprocess.call(cmd))
     # a symbol inside a data object (struct field named by matched C, prototypes/fieldgap.py) goes right after that
     # object in the lcf: mwld binds an absolute symbol set outside a section to an arbitrary one (dsd check symbols)
@@ -245,6 +249,8 @@ def main():
             new_paths.append(p)
     new_lcf = []
     for l in lcf_lines:
+        if drop_eh and l.strip() == 'EXCEPTION':
+            continue
         m = re.match(r'(\s*)(\S+\.o)\((\.\w+)\)\s*$', l)
         a = aligns.get(m.group(2), {}).get(m.group(3)) if m else None
         if a:

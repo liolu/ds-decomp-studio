@@ -89,6 +89,9 @@ CC_FLAGS = " ".join([
     "-msgstyle gcc",        # Use GCC-like messages (some IDEs will make file names clickable)
     *GAME_CFG.get("extra_cc_flags", []),
 ])
+# game.toml: drop_exception_table = true -> link without the C++ exception table, for a ROM whose table is empty although
+# some of its functions were compiled with try/catch
+LD_ALIGN_FLAGS = "--drop-exception-table " if GAME_CFG.get("drop_exception_table") else ""
 # Passed to all modules and final arm9.o link
 LD_FLAGS = " ".join([
     "-proc arm946e",        # Target processor
@@ -364,7 +367,7 @@ def main():
         n.rule(
             name="mwld",
             # ld_align.py: halfword-aligned objects (Thumb stubs at addr % 4 == 2) despite dsd's ALIGNALL(4)
-            command=f'{PYTHON} {TOOLS_REL}/ld_align.py {WINE} "{LD}" {LD_FLAGS} $extra_ld_flags @$objects_file $lcf_file -o $out'
+            command=f'{PYTHON} {TOOLS_REL}/ld_align.py {LD_ALIGN_FLAGS}{WINE} "{LD}" {LD_FLAGS} $extra_ld_flags @$objects_file $lcf_file -o $out'
         )
         n.newline()
 
@@ -630,7 +633,8 @@ def add_mwcc_builds(n: ninja_syntax.Writer, project: Project, mwcc_implicit: lis
             cc_flags.append("-lang=c++")
         elif is_c(source_file):
             cc_flags.append(f"-lang={C_LANG}")
-        thunk = is_cpp(source_file) and "thunkobj:" in Path(source_file).read_text(encoding="utf-8", errors="replace")
+        text = Path(source_file).read_text(encoding="utf-8", errors="replace")
+        thunk = (is_cpp(source_file) and "thunkobj:" in text) or "thunkobj: data as code" in text
         n.build(
             inputs=str(source_file),
             implicit=mwcc_implicit + [cc] + ([f"{TOOLS_REL}/thunkobj.py"] if thunk else []),
