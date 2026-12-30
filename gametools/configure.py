@@ -62,7 +62,9 @@ DSD_DSI_VERSION = 'v0.12.1-dsi.3'
 DSD_TOOL = "dsd-dsi" if GAME_CFG.get("dsd") == "dsi-enhanced" else "dsd"
 # game.toml: dsd_version = "..." -> a newer release of that dsd for this game only
 DSD_WANTED = GAME_CFG.get("dsd_version") or (DSD_DSI_VERSION if DSD_TOOL == "dsd-dsi" else DSD_VERSION)
-WIBO_VERSION = '1.2.0' if sys.platform == 'darwin' else '0.6.16'
+# macOS: 1.3.0 is the first wibo that starts programs with the x87 precision of Windows (53 bits, not 64); before it,
+# mwccarm orders the comparisons of some `switch` statements in another way and those functions do not match
+WIBO_VERSION = '1.3.0' if sys.platform == 'darwin' else '0.6.16'
 SJISWRAP_VERSION = 'v1.2.2'
 OBJDIFF_VERSION = 'v3.8.2'
 MWCC_VERSION = GAME_CFG.get("mwcc_version", "2.0/sp1p5")
